@@ -1,0 +1,356 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array}
+\usepackage{enumitem}
+\usepackage{circuitikz}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\titlespacing*{\section}{0pt}{1.4ex}{0.6ex}
+\titlespacing*{\subsection}{0pt}{1.0ex}{0.4ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=0.5pt,topsep=1.5pt,leftmargin=1.3em}
+\newcommand{\Reff}{R_{\mathrm{eff}}}
+\newcommand{\A}{\textbf{[A]}}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Liquid Cold Plate Thermal Pipeline}\\[3pt]
+Bottom-side vs.\ top-side cooled 650\,V SiC MOSFET: junction-to-coolant model and MATLAB implementation spec\\[2pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic) \quad$\bullet$\quad rev.~2, November 2026}
+\end{center}
+
+\section*{Scope and conventions}
+\begin{itemize}
+\item Steady state, one device position on a liquid cold plate. The design case is the \emph{last} device in the flow, which sees the lowest $h$ and the warmest fluid. SI units; temperatures in \textdegree C, differences in K.
+\item Two architectures with the same die (Infineon CoolSiC 650\,V G2, 7\,m$\Omega$):
+\begin{itemize}
+\item \textbf{BSC}: IMBG65R007M2H (TO-263-7). The drain tab is soldered to the PCB, so heat crosses the board.
+\item \textbf{TSC}: IMDQ65R007M2H (Q-DPAK). The exposed drain tab on top faces the TIM and cold plate, so the PCB is not in the main heat path.
+\end{itemize}
+\item Per-device loss $q$ comes from the separate Simulink inverter model (\S2).
+\item \A{} marks an assumed placeholder (\S8). Everything else is a definition, a datasheet value, or a cited correlation.
+\end{itemize}
+
+\section{Backbone}
+\[
+T_j = T_{in} + q\,\Reff,\qquad
+\Reff = R_{jc} + R_{PCB} + R_{TIM} + R_{base} + R_{conv} + R_{cal},\qquad R_{PCB}=0\ \text{for TSC}
+\]
+\begin{itemize}
+\item $T_{ref}=T_{in}$ is the coolant temperature at the cold-plate inlet. The vehicle loop (pump, radiator) is a boundary condition and is not modeled. Baseline: 50/50 water--ethylene glycol, $T_{in}=65$\,\textdegree C, $\dot V=10$\,L/min (NREL).
+\item Compare cooling options by $T_j$, or by the margin $T_{j,max}-T_j$, at equal $q$.
+\item Evaluate fluid properties at $T_{in}$. The bulk rise across the plate is $\sum q/(\dot m c_p)\approx1$\,K per 600\,W.
+\end{itemize}
+
+\begin{center}
+\begin{circuitikz}[scale=0.8, transform shape]
+\draw[-latex, thick] (-1.1,0) -- node[above]{$q$} (-0.08,0);
+\draw (0,0) node[circ,label=above:$T_j$]{}
+  to[R, l=$R_{jc}$, a=\scriptsize package] (2.2,0) node[circ]{}
+  to[R, l=$R_{PCB}$, a=\scriptsize PCB (BSC only)] (4.4,0) node[circ]{}
+  to[R, l=$R_{TIM}$, a=\scriptsize TIM] (6.6,0) node[circ,label=above:$T_s$]{}
+  to[R, l=$R_{base}$, a=\scriptsize 1D + spreading] (8.8,0) node[circ,label=above:$T_w$]{}
+  to[R, l=$R_{conv}$, a=\scriptsize channels + fins] (11.0,0) node[circ,label=above:$T_{m,N}$]{}
+  to[R, l=$R_{cal}$, a=\scriptsize fluid rise] (13.2,0) node[circ,label=above:$T_{in}$]{};
+\end{circuitikz}
+\end{center}
+
+\section{Heat source $q$ (from Simulink)}
+\begin{itemize}
+\item The per-device loss $q$ at each operating point is an input from the Simulink model.
+\item Consistency: $q$ depends on $T_j$ through $R_{DS(on)}$. Both datasheets give 6.7\,m$\Omega$ at 25\,\textdegree C and 11.0\,m$\Omega$ at 175\,\textdegree C (typical, $V_{GS}=18$\,V), a factor of 1.64. The Simulink losses must therefore be evaluated at the $T_j$ this model returns. Two ways to do that:
+\begin{itemize}
+\item Iterate: pass $T_j$ back to Simulink (typically 2--4 passes).
+\item Tabulate $q$ at two or more junction temperatures and interpolate.
+\end{itemize}
+\item The iteration $T_j^{(k+1)}=T_{in}+q\big(T_j^{(k)}\big)\Reff$ converges only if the loop gain $G=\Reff\,\partial q/\partial T_j<1$. $G\ge1$ means thermal runaway: there is no steady state.
+\end{itemize}
+
+\section{Conduction stack}
+\subsection{Package data (from the datasheets)}
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & BSC & TSC \\
+\midrule
+Part, package & IMBG65R007M2H, PG-TO263-7 & IMDQ65R007M2H, PG-HDSOP-22 (Q-DPAK) \\
+Cooling face & bottom drain tab, soldered to PCB & top drain tab, faces the TIM \\
+$R_{th(j\text{-}c)}$, max (JESD51-14) & 0.19\,K/W & 0.16\,K/W \\
+Cooling-face area $A_{case}$ & $\approx9.5\times6.0$\,mm \A{} & $\approx12.0\times10.3$\,mm \A{} \\
+Package height & 4.30--4.50\,mm & 2.25--2.35\,mm; standoff 0--0.15\,mm \\
+Isolation & none ($V_{ISO}$ n.a.); tab is the drain & none ($V_{ISO}$ n.a.); tab is the drain \\
+$T_{j,max}$ & 175\,\textdegree C & 175\,\textdegree C \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize Areas are $E1\times D1$ read from each outline drawing; confirm against Infineon's land-pattern and exposed-pad drawings.}
+\end{center}
+\begin{itemize}
+\item $R_{jc}$ is a maximum value, measured from the junction to the cooling face held near isothermal. It already contains the die, die attach and lead frame, so package height is not used thermally.
+\item Neither package is isolated. The high-side tab sits at DC$+$ and the low-side tab at the switch node.
+\end{itemize}
+
+\subsection{PCB layer (BSC only)}
+\[
+R_{PCB}=R_{sold}+\left(R_{via}^{-1}+R_{FR4}^{-1}\right)^{-1},\qquad R_{sold}=\frac{t_{s}}{k_{s}A_{pad}}
+\]
+\[
+R_{via}=\frac{t_{PCB}}{N_v\,k_{Cu}\,\pi\left[(d/2)^2-(d/2-t_p)^2\right]},\qquad
+R_{FR4}=\frac{t_{PCB}}{k_{FR4}\left(A_{pad}-N_v\pi d^2/4\right)}
+\]
+\begin{itemize}
+\item For filled vias, replace the annulus with the full area $\pi d^2/4$.
+\item The vias tie the drain pad to the bottom copper, which is therefore live. The TIM below the board must insulate, or an IMS board can be used instead. In that case the IMS dielectric becomes both the insulator and a thermal layer, $R_{diel}=t_d/(k_dA)$, and it replaces the via block.
+\item For TSC, the PCB is a secondary parallel path through the leads. It is neglected here, which is conservative.
+\end{itemize}
+
+\subsection{TIM (variation study)}
+\[
+R_{TIM}=\frac{BLT}{k_{TIM}\,A_{TIM}}+\frac{R''_c}{A_{TIM}},\qquad A_{TIM}=A_{case}\ \text{(TSC)},\quad A_{TIM}=A_{pad}\ \text{(BSC, conservative)}
+\]
+\begin{itemize}
+\item $R''_c$ is the contact resistance at both faces. ASTM D5470 data supply both terms: plotted against thickness, the measured impedance has slope $1/k_{TIM}$ and intercept $R''_c$. Alternatively, use the datasheet impedance at your $BLT$ and clamping pressure, and set $R''_c=0$.
+\item \textbf{Insulation applies to both architectures.} In TSC the TIM touches the live tab; in BSC the bottom copper is live. Choose a rated breakdown voltage well above the DC-bus working voltage plus transients, and check creepage and clearance at the tab edges. Grease and phase-change material are excluded unless they are carried on a dielectric film.
+\item \textbf{TSC tolerance stack.} Package height (2.25--2.35\,mm), standoff (0--0.15\,mm), solder and board flatness together let device tops under one rigid plate differ by roughly 0.2--0.3\,mm. The TIM must absorb this: a gap pad or gap filler with $BLT\gtrsim0.3$\,mm, or individually compliant plates. Mechanical design, not just thermal design, sets the minimum $BLT$.
+\item \textbf{BSC.} The TIM sits under the flat board, so a thin insulating pad is possible. It comes after the via resistance, however.
+\item Scale: in TSC, $A_{case}\approx1.24$\,cm$^2$, so 300\,$\mu$m at 5\,W/(m\,K) gives 0.48\,K/W, about $3\,R_{jc}$.
+\item Output metric (Objective 2): the TIM share $\phi_{TIM}=R_{TIM}/\Reff$.
+\end{itemize}
+\begin{center}
+\small
+\begin{tabular}{@{}lccl@{}}
+\toprule
+TIM class & $k_{TIM}$ [W/(m\,K)] & $BLT$ [$\mu$m] & HV insulator \\
+\midrule
+Thermal grease & 1--6 & 25--75 & no \\
+Phase-change material$^{*}$ & 1--5 & 25--125 & no (unless on a dielectric film) \\
+Insulating pad with carrier & 1--3.5 & 100--300 & yes (rated breakdown) \\
+Gap pad / gap filler & 1--10 & 250--2000 & yes \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize Typical ranges for sweep bounds only. $^{*}$Solid at room temperature; softens or melts at about 45--65\,\textdegree C under clamping pressure, flows into surface asperities to a thin bond line, and re-solidifies when the device cools.}
+\end{center}
+Default sweep grid \A:
+\begin{itemize}
+\item $k_{TIM}\in\{1,2,3,5,8,12\}$\,W/(m\,K)
+\item $BLT\in\{25,50,100,200,300,500,1000\}$\,$\mu$m
+\item $R''_c\in\{0,\,0.1,\,0.3\}$\,K\,cm$^2$/W
+\end{itemize}
+Tag each point with its class, and keep only insulating classes.
+
+\subsection{Cold plate base: 1D conduction + spreading (Lee et al., 1995)}
+Devices sit in a row along the flow, so device $i$ owns the base area $A_p=W_{cp}L/N_{dev}$, with $W_{cp}=N_{ch}(w+t_w)$. The source area is $A_{src}=A_{TIM}$.
+\[
+r_1=\sqrt{A_{src}/\pi},\quad r_2=\sqrt{A_p/\pi},\quad \epsilon_{sp}=\frac{r_1}{r_2},\quad \tau=\frac{t_b}{r_2},\quad Bi=\frac{h_{eff}\,r_2}{k_{cp}}
+\]
+\[
+\lambda=\pi+\frac{1}{\sqrt{\pi}\,\epsilon_{sp}},\qquad
+\Phi=\frac{\tanh(\lambda\tau)+\lambda/Bi}{1+(\lambda/Bi)\tanh(\lambda\tau)},\qquad
+R_{base}=\underbrace{\frac{t_b}{k_{cp}A_p}}_{R_{1D}}+\underbrace{\frac{(1-\epsilon_{sp})\,\Phi}{\pi\,k_{cp}\,r_1}}_{R_{sp}}
+\]
+\begin{itemize}
+\item $h_{eff}$ comes from \S4, so compute convection before spreading.
+\item $R_{1D}$ uses the plate area $A_p$. Do not also add $t_b/(k_{cp}A_{src})$, which would double count.
+\item The formula gives the center (maximum) value. Rectangles are mapped to circles of equal area.
+\item Limit checks: $Bi\to\infty\Rightarrow\Phi\to\tanh(\lambda\tau)$; $Bi\to0\Rightarrow\Phi\to\coth(\lambda\tau)$.
+\end{itemize}
+
+\section{Convection: heat transfer procedure applied to the cold plate}
+\textbf{Geometry and flow.} $N_{ch}$ rectangular channels of $w\times H$, length $L$, wall thickness $t_w$.
+\[
+A_c=wH,\qquad P=2(w+H),\qquad D_h=\frac{4A_c}{P},\qquad \epsilon_{ch}=\frac{\min(w,H)}{\max(w,H)}
+\]
+\[
+\dot m=\rho\dot V,\qquad \bar u=\frac{\dot V}{N_{ch}A_c},\qquad
+Re=\frac{\rho\bar uD_h}{\mu}=\frac{4\dot m}{\mu N_{ch}P},\qquad Pr=\frac{\mu c_p}{k}
+\]
+$\epsilon_{ch}$ is the channel aspect ratio. Fully developed laminar $Nu$ depends on it because the corners hold slow fluid that carries little heat:
+\begin{itemize}
+\item $Nu_{fd}=3.61$ for a square duct ($\epsilon_{ch}=1$).
+\item $Nu_{fd}=4.48$ at $\epsilon_{ch}=0.4$.
+\item $Nu_{fd}=8.24$ for parallel plates ($\epsilon_{ch}\to0$).
+\end{itemize}
+In the thermally developing regime, shape enters only weakly.
+
+\textbf{Regime.} Laminar for $Re<2300$, transitional for $2300\le Re<4000$, turbulent for $Re\ge4000$. The onset depends on the inlet and manifold, so report both cases near a boundary.
+
+\textbf{Development.} Laminar: $L_h=0.05\,Re\,D_h$ and $L_t=0.05\,Re\,Pr\,D_h$. Turbulent ($Pr\gtrsim0.7$): $L_h\approx L_t\approx10\,D_h$. Graetz number $Gz=D_hRePr/L$.
+
+\textbf{Mean Nusselt number} ($D_h$ basis, uniform wall flux).
+\begin{itemize}
+\item Laminar (Lévêque), accurate for $Gz\gtrsim100$:
+\[
+\overline{Nu}_{lam}=\max\!\left(1.95\,Gz^{1/3},\;Nu_{fd}\right)
+\]
+\[
+Nu_{fd}=8.235\left(1-2.0421\epsilon_{ch}+3.0853\epsilon_{ch}^2-2.4765\epsilon_{ch}^3+1.0578\epsilon_{ch}^4-0.1861\epsilon_{ch}^5\right)\quad\text{(Shah--London, H1)}
+\]
+\begin{itemize}
+\item The Lévêque value is a \emph{mean} over $L$. Near the inlet, the thin thermal layer sits in the near-wall linear velocity profile, and balancing advection against conduction gives $\delta_t\sim(\alpha x/\dot\gamma_w)^{1/3}$. The local $h\approx k/\delta_t$ therefore falls as $x^{-1/3}$, and the mean over $L$ is $3/2$ of the local value at $x=L$.
+\item In fully developed flow the profile stops changing, so $Nu_{fd}$ is both the local and the mean value.
+\end{itemize}
+\item Turbulent: Gnielinski (1976), valid for $3000\lesssim Re\lesssim5\times10^6$ and $0.5\lesssim Pr\lesssim2000$, with an entrance factor:
+\[
+\overline{Nu}_{turb}=\frac{(f/8)(Re-1000)Pr}{1+12.7\sqrt{f/8}\,\left(Pr^{2/3}-1\right)}\left[1+\left(\frac{D_h}{L}\right)^{2/3}\right],\qquad f=\left(0.790\ln(Re)-1.64\right)^{-2}
+\]
+\begin{itemize}
+\item This is a Reynolds-analogy form: the same eddies carry heat and momentum, so $Nu$ follows from the wall friction factor $f$.
+\item The $\left(Pr^{2/3}-1\right)$ term corrects for the viscous sublayer.
+\item $f$ above is the smooth-wall factor; for rough walls, substitute $f$ from \S5.
+\end{itemize}
+\item Transitional: Gnielinski (2013) linear interpolation, $\overline{Nu}=(1-\gamma)\,\overline{Nu}_{lam}\big|_{Re=2300}+\gamma\,\overline{Nu}_{turb}\big|_{Re=4000}$, with $\gamma=(Re-2300)/1700$.
+\end{itemize}
+Then $\bar h=\overline{Nu}\,k/D_h$.
+
+\textbf{Device position} (laminar Lévêque branch only; otherwise $S=1$). Because the local $h\propto x^{-1/3}$, devices near the inlet see much higher $h$ than those near the outlet. Using the channel mean for every device would understate the last device's $T_j$. Device $i$, spanning $[x_1,x_2]$, therefore uses
+\[
+h_i=S_i\,\bar h,\qquad S_i=\frac{L^{1/3}\left(x_2^{2/3}-x_1^{2/3}\right)}{x_2-x_1}.
+\]
+For six equal segments, $S_1=1.82$ and $S_6=0.69$.
+
+\textbf{Channel walls as fins.} The wall tip at the lid is treated as adiabatic, and the lid area is neglected (conservative):
+\[
+m_f=\sqrt{\frac{2h_i}{k_{cp}t_w}},\qquad \eta_f=\frac{\tanh(m_fH)}{m_fH},\qquad
+h_{eff,i}=h_i\,\frac{w+2\eta_fH}{w+t_w},\qquad R_{conv}=\frac{1}{h_{eff,i}\,A_p}
+\]
+
+\textbf{Caloric.} The local bulk temperature at device $i$ is $T_{m,i}=T_{in}+\left(\sum_{j<i}q_j+\tfrac12q_i\right)/(\dot mc_p)$. With equal $q$ for every device (conservative), the last device has $R_{cal}=\left(N_{dev}-\tfrac12\right)/(\dot mc_p)$.
+
+Plate-level check (uniform heating, mean $h$, total plate heat):
+\[
+R_{plate}=\frac{1}{\dot mc_p\left[1-\exp(-NTU)\right]},\qquad NTU=\frac{\bar h_{eff}W_{cp}L}{\dot mc_p}
+\]
+
+\section{Pressure drop and cooling power}
+Use Darcy--Weisbach as the default. It is the force balance $\Delta P\,A_c=\tau_wPL$ written with a dimensionless wall shear, so all the physics is in $f$:
+\[
+\Delta P=\left(f_D\frac{L}{D_h}+K(\infty)+K_{minor}\right)\frac{\rho\bar u^2}{2},\qquad
+f_D=\frac{8\tau_w}{\rho\bar u^2}\ \text{(Darcy)}=4\,C_f\ \text{(Fanning)},\qquad P_{pump}=\frac{\dot V\Delta P}{\eta_{pump}}
+\]
+\begin{itemize}
+\item \textbf{Laminar}: $f_D=(fRe)_D/Re$, with $(fRe)_D=96\left(1-1.3553\epsilon_{ch}+1.9467\epsilon_{ch}^2-1.7012\epsilon_{ch}^3+0.9564\epsilon_{ch}^4-0.2537\epsilon_{ch}^5\right)$. This is exact for fully developed flow (Hagen--Poiseuille generalized) and independent of wall roughness.
+\item \textbf{Entrance loss} $K(\infty)\approx1.25$ \A{}. It accounts for the developing profile plus core acceleration. The value is the circular-tube one; Shah \& London tabulate it by aspect ratio. It is slightly conservative when $L<L_h$.
+\item \textbf{Turbulent}: Haaland, $1/\sqrt{f_D}=-1.8\log_{10}\!\left(\left(\dfrac{k_s}{3.7D_h}\right)^{1.11}+\dfrac{6.9}{Re}\right)$, where $k_s$ is the equivalent sand-grain roughness.
+\begin{itemize}
+\item Machined or extruded aluminum ($k_s\sim1$--5\,$\mu$m) is hydraulically smooth in these channels.
+\item Additively manufactured channels ($k_s\sim$ tens of $\mu$m) are not.
+\end{itemize}
+\item \textbf{Transitional}: take the larger of the laminar and turbulent values (conservative).
+\item $K_{minor}$ covers manifolds, inlet contraction and outlet expansion. Report the ideal $\dot V\Delta P$ alongside $P_{pump}$.
+\end{itemize}
+Optional refinement: the Muzychka--Yovanovich apparent friction factor for developing laminar flow. It is about 5\% below the Darcy--Weisbach plus $K(\infty)$ value for the baseline.
+
+\section{Assembly, solve, outputs}
+Per sweep point, and per architecture:
+\begin{enumerate}[leftmargin=1.6em]
+\item Load inputs (\S8) and fluid properties at $T_{in}$.
+\item Compute geometry, $Re$, $Pr$, $Gz$ and the regime. Raise flags for $Gz<100$, transitional flow, and $L>L_t$.
+\item $\overline{Nu}\to\bar h\to h_N=S_N\bar h\to$ fins $\to h_{eff,N}$.
+\item For the last device: $R_{PCB}$ (BSC only), $R_{TIM}$, $R_{base}(h_{eff,N})$, $R_{conv}$, $R_{cal}\to\Reff$.
+\item With $q$ from Simulink, $T_j=T_{in}+q\,\Reff$. Iterate with Simulink if $q$ depends on $T_j$, and check $G<1$.
+\item Outputs:
+\begin{enumerate}[label=(\arabic*), leftmargin=1.6em]
+\item $T_j$ vs.\ $q$ at each operating point.
+\item Heat at the limit, which needs no iteration: $q_{max}=(T_{j,max}-T_{in})/\Reff$. Map it to phase current with the Simulink model.
+\item $\Delta P$ and $P_{pump}$.
+\item The architecture comparison: $T_{j,BSC}-T_{j,TSC}$ at equal $q$, and $q_{max,TSC}/q_{max,BSC}$.
+\end{enumerate}
+Also report $\phi_{TIM}$ and the full resistance breakdown.
+\item Validation:
+\begin{itemize}
+\item Energy balance: $\dot mc_p(T_{out}-T_{in})=\sum q_i$.
+\item Regression values (\S9).
+\item Limit checks (\S3.4).
+\item $G<1$.
+\end{itemize}
+$R_{jc}$ is taken from the datasheet, so comparing it with the datasheet checks nothing.
+\end{enumerate}
+
+\textbf{Sweeps.}
+\begin{itemize}
+\item Architecture: BSC, TSC.
+\item BSC board: FR-4 with unfilled or filled vias, or IMS.
+\item TIM: $k_{TIM}$, $BLT$, $R''_c$, by class.
+\item Coolant: $\dot V$ and $T_{in}$.
+\item Loss: $q$.
+\item Optional geometry: $t_b$, $k_{cp}$ (Al vs.\ Cu), $N_{ch}$, $w$, $H$.
+\end{itemize}
+
+\textbf{MATLAB structure (suggested).}
+\begin{itemize}
+\item One input struct \texttt{p} with an architecture flag.
+\item Flow and convection functions: \texttt{channelFlow}, \texttt{nusselt}, \texttt{finEff}, \texttt{pressureDrop}.
+\item Conduction and solver functions: \texttt{pcbResistance}, \texttt{timResistance}, \texttt{spreadingLee}, \texttt{solveTj}.
+\item Each function returns values plus a \texttt{flags} struct.
+\item Vectorize sweeps with \texttt{ndgrid}, and store the breakdown at every point.
+\end{itemize}
+
+\section{Extensions (default off)}
+\begin{itemize}
+\item The full combined-entry Nusselt model (Muzychka--Yovanovich, 2004), for $Pr\approx1$ or $Gz<100$.
+\item The TSC secondary path through the leads and PCB.
+\item Lateral spreading in the BSC bottom copper, using Lee's model applied to the copper layer.
+\end{itemize}
+
+\section{Input parameters}
+\begin{center}
+\small
+\begin{tabular}{@{}l>{\raggedright}p{5.0cm}>{\raggedright}p{5.0cm}>{\raggedright\arraybackslash}p{4.4cm}@{}}
+\toprule
+Group & Parameter & Baseline & Status \\
+\midrule
+Package & $R_{jc}$; $A_{case}$; $T_{j,max}$ & \S3.1 table & datasheets; areas \A{} \\
+Loss & $q$ per device & from Simulink & input; 100\,W in \S9 \\
+ & $N_{dev}$ along the flow & 6 & \A{} \\
+PCB (BSC) & $N_v$, $d$, $t_p$, $t_{PCB}$; $A_{pad}$ & 54; 0.30\,mm; 25\,$\mu$m; 1.6\,mm; 57\,mm$^2$ & \A{} \\
+ & $k_{Cu}$, $k_{FR4}$; solder $t_s$, $k_s$ & 390, 0.30\,W/(m\,K); 75\,$\mu$m, 58\,W/(m\,K) & \A{} \\
+TIM & $k_{TIM}$, $BLT$, $R''_c$ & 5\,W/(m\,K), 300\,$\mu$m, 0 (TSC gap pad) & \A{}; swept \\
+Cold plate & $k_{cp}$; $t_b$ & 167\,W/(m\,K) (Al 6061-T6); 3\,mm & \A{} \\
+ & $N_{ch}$, $w$, $H$, $t_w$, $L$ & 20; 2, 5, 1, 150\,mm & \A{} \\
+Coolant & fluid, $T_{in}$, $\dot V$ & 50/50 WEG, 65\,\textdegree C, 10\,L/min & NREL baseline \\
+ & $\rho$, $k$, $c_p$, $\mu$ at 70\,\textdegree C & 1038; 0.42; 3494; $1.26\times10^{-3}$ (SI) & NREL \\
+Hydraulics & $K(\infty)$, $K_{minor}$, $k_s$, $\eta_{pump}$ & 1.25, 1.5, 0 (smooth), --- & \A{} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Regression tests}
+TSC baseline: Q-DPAK with $A_{case}=12.01\times10.33$\,mm and $R_{jc}=0.16$\,K/W, other inputs as above, $q$ fixed at 100\,W. An implementation should match these values to $<0.5\%$.
+\begin{center}
+\small
+\begin{tabular}{@{}lr@{\qquad}lr@{\qquad}lr@{}}
+\toprule
+$Re$ & 1962 & $h_6$ [W/(m$^2$K)] & 1440 & $R_{conv}$ [K/W] & 0.129 \\
+$Pr$ & 10.48 & $\eta_f$ (at $h_6$) & 0.877 & $R_{TIM}$ [K/W] & 0.484 \\
+$Gz$ & 392 & $h_{eff,6}$ [W/(m$^2$K)] & 5170 & $R_{cal}$ [K/W] & 0.0091 \\
+$L_h$, $L_t$ [m] & 0.280, 2.94 & $A_{case}$, $A_p$ [cm$^2$] & 1.24, 15.0 & $\Reff$ [K/W] & 1.110 \\
+$Nu_{fd}$, $\overline{Nu}_{lam}$ & 4.48, 14.3 & $\epsilon_{sp}$, $Bi$, $\Phi$ & 0.288, 0.677, 1.46 & $T_j$ at 100\,W [\textdegree C] & 176.0 \\
+$\bar h$ [W/(m$^2$K)] & 2097 & $R_{1D}$, $R_{sp}$ [K/W] & 0.0120, 0.317 & $q_{max}$ [W], $\phi_{TIM}$ & 99.1, 0.436 \\
+$S_6$ & 0.687 & $f_D$ & 0.0334 & $\Delta P$ [Pa], ideal $\dot V\Delta P$ [W] & 1623, 0.271 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item Pressure-drop parts: friction 632\,Pa, entrance 451\,Pa, minor 541\,Pa. The channels-only Darcy--Weisbach value is 1082\,Pa vs.\ 1028\,Pa from Muzychka--Yovanovich.
+\item $R_{PCB}$ unit test, with the PCB inputs above: $R_{via}=3.52$, $R_{FR4}=100.3$, $R_{sold}=0.0227$, giving $R_{PCB}=3.42$\,K/W. Filled vias give 1.09\,K/W.
+\end{itemize}
+In the TSC baseline the TIM is the largest term (44\%). For BSC on FR-4, the via array alone (1--3.5\,K/W) exceeds the entire TSC stack. Which architecture wins is therefore robust. The margin is set by the TSC TIM thickness and by the BSC board technology.
+
+\section*{References}
+\footnotesize
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2.2em, itemsep=0pt]
+\item Infineon, IMDQ65R007M2H datasheet, Rev.~2.1, 2025-01-16; IMBG65R007M2H datasheet, Rev.~2.1, 2024-02-15.
+\item T.\,L. Bergman, A.\,S. Lavine, F.\,P. Incropera, D.\,P. DeWitt, \emph{Fundamentals of Heat and Mass Transfer}, 7th/8th ed., Wiley. Ch.~3 (fins), Ch.~8 (internal flow).
+\item R.\,K. Shah, A.\,L. London, \emph{Laminar Flow Forced Convection in Ducts}, Academic Press, 1978.
+\item Y.\,S. Muzychka, M.\,M. Yovanovich, \emph{J. Heat Transfer} 126(1), 54--61, 2004.
+\item V. Gnielinski, \emph{Int. Chem. Eng.} 16, 1976; V. Gnielinski, ``On heat transfer in tubes,'' \emph{Int. J. Heat Mass Transfer} 63, 134--140, 2013; B.\,S. Petukhov, \emph{Adv. Heat Transfer} 6, 503--564, 1970.
+\item S.\,E. Haaland, \emph{J. Fluids Eng.} 105(1), 89--90, 1983; C.\,F. Colebrook, \emph{J. Inst. Civil Eng.} 11, 133--156, 1939.
+\item S. Lee, S. Song, V. Au, K.\,P. Moran, Proc. 4th ASME/JSME Thermal Engineering Joint Conf., vol.~4, 199--206, 1995.
+\item JEDEC JESD51-14 (2010); ASTM D5470.
+\item NREL, U.S. DOE Vehicle Technologies Office Annual Merit Review 2018, power electronics thermal management (50/50 WEG properties; 65\,\textdegree C coolant).
+\end{enumerate}
+
+\end{document}

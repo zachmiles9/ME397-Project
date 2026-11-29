@@ -1,0 +1,267 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\titlespacing*{\section}{0pt}{1.4ex}{0.6ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=0.5pt,topsep=1.5pt,leftmargin=1.3em}
+\newcommand{\A}{\textbf{[A]}}
+\newcommand{\Rpp}{R''}
+\lstset{language=Matlab,basicstyle=\ttfamily\footnotesize,columns=fullflexible,
+  keepspaces=true,frame=single,framerule=0.3pt,rulecolor=\color{gray!60},
+  commentstyle=\color{gray!70!black},breaklines=true,xleftmargin=2pt,xrightmargin=2pt}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries HV-Insulating TIM Property Grid}\\[3pt]
+Replaces the TIM class table and default sweep grid in \emph{Cold Plate Pipeline v2}, \S3.3\\[2pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic) \quad$\bullet$\quad data as of November 18, 2026}
+\end{center}
+
+Every TIM below is a rated electrical insulator, and every number traces to a manufacturer data sheet in the Sources list. Each grid point is a triple $(k,\ BLT,\ \Rpp_c)$. All admissible products measure 0.77--4.52\,K\,cm$^2$/W. That is 1.3--7.5 times the v2 baseline TIM (0.60\,K\,cm$^2$/W), which is not an admissible product (\S7).
+
+\section{How the code uses these values}
+\[
+R_{TIM}=\frac{\Rpp_{TIM}}{A_{TIM}},\qquad
+\Rpp_{TIM}=
+\begin{cases}
+\Rpp_{imp}(p) & \text{laminated products: measured impedance at clamping pressure } p\\[3pt]
+\dfrac{t_0\,(1-\delta)}{k}+\Rpp_c & \text{gap pads: conduction at the compressed thickness, plus contact}
+\end{cases}
+\]
+\begin{itemize}
+\item $A_{TIM}$ comes from v2: TSC uses $A_{case}=1.24$\,cm$^2$; BSC uses $A_{pad}=0.57$\,cm$^2$ (conservative).
+\item $t_0$ is the supplied thickness and $\delta$ the deflection, so the bond line is $BLT=t_0(1-\delta)$.
+\item \textbf{Why two modes.} For a laminated product, the listed $k$ belongs to the coating, which is only one layer of the laminate [6]. $BLT/k$ therefore cannot rebuild its resistance. The datasheet's measured impedance (ASTM D5470) includes the interfacial resistance and the carrier, so it does [3, 5, 6].
+\item $\Rpp_c$ in the grid is the effective contact term $\Rpp_{imp}-BLT/k$, derived in \S5.
+\item \textbf{New input: clamping pressure} $p$. Impedance-mode rows interpolate over the tabulated 10--200\,psi points. Default 50\,psi \A.
+\item Units:
+\begin{itemize}
+\item 1\,\textdegree C\,in$^2$/W $=$ 6.4516\,K\,cm$^2$/W, exactly, since 1\,in$^2$ $=$ 6.4516\,cm$^2$.
+\item 1\,psi $=$ 6.895\,kPa.
+\item 1\,K\,cm$^2$/W $=10^{-4}$\,m$^2$K/W.
+\end{itemize}
+\end{itemize}
+
+\section{Admissibility}
+\begin{itemize}
+\item \textbf{Both packages are uninsulated.} Each datasheet lists the insulation withstand voltage as n.a., and the drain tab is the cooling face [1, 2].
+\begin{itemize}
+\item TSC: the TIM touches the live tab.
+\item BSC on FR-4: the thermal vias make the bottom copper live.
+\end{itemize}
+\item \textbf{Excluded classes.} Greases and phase-change materials are not rated as isolating, and voids that let metal touch metal can conduct; gap fillers are electrically isolating [10]. Grease and unsupported phase-change material are therefore excluded.
+\item \textbf{Film-backed phase-change material is admissible.} Hi-Flow 300P (polyimide film, 5000\,Vac) [5]; Hi Flow THF 500 (PEN film, 4000\,Vac) [6].
+\item \textbf{Exception: BSC on an IMS board.} The IMS dielectric provides the isolation, so the TIM below the board need not insulate. That case is not covered here.
+\item \textbf{Mechanical fit for TSC.} Device tops under one rigid plate differ by about 0.2--0.3\,mm (v2 \S3.3), so that arrangement needs a compliant pad: the gap pads in \S4.
+\begin{itemize}
+\item Thin laminates (0.10--0.15\,mm) suit TSC only with per-device clamping, and suit BSC directly.
+\item For varying heights and low clamping pressure (20--50\,psi), gap fillers are the recommended choice. High-performance materials work better above 50\,psi [10].
+\end{itemize}
+\item \textbf{Breakdown ratings.} These are short-term AC tests (ASTM D149) on the supplied material, not working-voltage ratings. Check each against the insulation requirement for your DC bus.
+\end{itemize}
+
+\section{Laminated products (impedance mode)}
+\begin{center}
+\small
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Product & Carrier & Thickness [mm] & $k$ listed [W/(m\,K)] & $V_{bd}$ [Vac] & $T_{pc}$ [\textdegree C] & Src \\
+\midrule
+Sil-Pad 800 & fiberglass & 0.127 & 1.6 & 1700$^{\dagger}$ & --- & [3] \\
+Sil-Pad K-10 (TSP K1300) & Kapton & $0.15\pm0.025$ & 1.3 & 6000 min & --- & [4] \\
+Hi-Flow 300P$^{\ddagger}$ & polyimide & 0.102--0.127 & 1.6 (coating) & 5000 & 55 & [5] \\
+Hi Flow THF 500 (Hi-Flow 625) & PEN & 0.127 & 0.5 (coating) & 4000 & 65 & [6] \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize $^{\dagger}$3000\,Vac with Type 3 electrodes [3]. $^{\ddagger}$Film options 1.0, 1.5 and 2.0\,mil (0.025--0.050\,mm); thickness is the total [5].}
+\end{center}
+
+Measured impedance $\Rpp_{imp}$ vs.\ clamping pressure, in K\,cm$^2$/W. These are the datasheet \textdegree C\,in$^2$/W values $\times$\,6.4516. All are ASTM D5470 and include interfacial resistance. The phase-change samples were preconditioned at 70\,\textdegree C before testing [5, 6].
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Product & 10\,psi & 25\,psi & 50\,psi & 100\,psi & 200\,psi \\
+\midrule
+Sil-Pad 800 [3] & 5.94 & 3.87 & 2.90 & 2.32 & 1.87 \\
+Hi-Flow 300P, 1.0 mil film [5] & 0.84 & 0.84 & 0.77 & 0.77 & 0.77 \\
+Hi-Flow 300P, 1.5 mil film [5] & 1.10 & 1.03 & 1.03 & 1.03 & 0.97 \\
+Hi-Flow 300P, 2.0 mil film [5] & 1.23 & 1.23 & 1.23 & 1.16 & 1.16 \\
+Hi Flow THF 500 [6] & 5.10 & 4.58 & 4.52 & 4.32 & 3.94 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Sil-Pad K-10 lists one value, 0.2\,\textdegree C\,in$^2$/W $=$ 1.29\,K\,cm$^2$/W. It was measured by the Bergquist flat-plate method, not ASTM D5470, and no pressure is given [4]. Treat it as pressure-independent and not directly comparable with the rows above.
+
+\section{Gap pads (bulk mode)}
+\begin{center}
+\small
+\begin{tabular}{@{}llcccc c@{}}
+\toprule
+Product & Carrier & Thickness options $t_0$ & $k$ [W/(m\,K)] & $V_{bd}$ [Vac] & Shore 00 & Source \\
+\midrule
+TGP 2400 (Gap Pad 2500S20) & fiberglass & 0.254--6.35\,mm & 2.4 & $>$3000 & 20 & [7] \\
+TGP 3000 (Gap Pad 3000S30) & fiberglass & 0.254--3.175\,mm & 3.0 & $>$3000 & 30 & [8] \\
+TGP 3000M & none & 1.0, 1.5, 2.0, 2.5, 3.18\,mm & 3.0 & 6000 & 35 & [9] \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item TGP 2400 gives measured impedance at $t_0=1.016$\,mm (0.040\,in) [7]:
+\begin{itemize}
+\item 10\% deflection: 0.75\,\textdegree C\,in$^2$/W $=$ 4.84\,K\,cm$^2$/W.
+\item 20\% deflection: 0.68\,\textdegree C\,in$^2$/W $=$ 4.39\,K\,cm$^2$/W.
+\item 30\% deflection: 0.61\,\textdegree C\,in$^2$/W $=$ 3.94\,K\,cm$^2$/W.
+\end{itemize}
+\item The TGP 3000 data sheet gives thickness vs.\ resistance only as a chart [8], and TGP 3000M gives none [9]. Their $\Rpp_c$ is taken equal to TGP 2400's derived value \A.
+\end{itemize}
+
+\section{Derived contact term}
+\[
+\Rpp_c=\Rpp_{imp}-\frac{BLT}{k}
+\]
+\begin{itemize}
+\item \textbf{TGP 2400} [7]. Compressed thickness $t_0(1-\delta)$ is 0.914, 0.813 and 0.711\,mm at 10, 20 and 30\% deflection.
+\begin{itemize}
+\item $BLT/k$ = 3.81, 3.39 and 2.96\,K\,cm$^2$/W.
+\item $\Rpp_c$ = 1.03, 1.00 and 0.97\,K\,cm$^2$/W.
+\item Use $\Rpp_c=1.0$\,K\,cm$^2$/W for gap pads. It is \A{} for TGP 3000 and 3000M.
+\end{itemize}
+\item \textbf{Sil-Pad 800 at 50\,psi} [3]: $2.90-0.79=2.11$\,K\,cm$^2$/W. This lumps contact and carrier resistance together; it is 1.53\,K\,cm$^2$/W at 100\,psi.
+\item \textbf{Sil-Pad K-10} [4]: $1.29-1.15=0.14$\,K\,cm$^2$/W. This is from the flat-plate method; for a conservative bracket, use Sil-Pad 800's 2.11 \A.
+\item \textbf{Film phase-change material.} The decomposition is not meaningful, because the listed $k$ is the coating's and the post-flow thickness is not given. Use $\Rpp_{imp}$ directly.
+\end{itemize}
+
+\section{The grid}
+$R_{TIM}$ is evaluated at the v2 areas: TSC $A_{case}=1.24$\,cm$^2$; BSC $A_{pad}=0.57$\,cm$^2$.
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rlcccccccc@{}}
+\toprule
+\# & Product, condition & Mode & $k$ & $BLT$ [mm] & $\Rpp_c$ & $\Rpp_{TIM}$ & $R_{TIM}$ TSC & $R_{TIM}$ BSC & Src \\
+ & & & [W/(m\,K)] & & [K\,cm$^2$/W] & [K\,cm$^2$/W] & [K/W] & [K/W] & \\
+\midrule
+1 & Sil-Pad 800, 50\,psi & imp & 1.6 & 0.127 & 2.11 & 2.90 & 2.34 & 5.09 & [3] \\
+2 & Sil-Pad 800, 100\,psi & imp & 1.6 & 0.127 & 1.53 & 2.32 & 1.87 & 4.08 & [3] \\
+3 & Sil-Pad K-10, flat plate & imp & 1.3 & 0.15 & 0.14 & 1.29 & 1.04 & 2.26 & [4] \\
+4 & Hi-Flow 300P 1.0 mil, 50\,psi & imp & --- & 0.102--0.127 & --- & 0.77 & 0.62 & 1.36 & [5] \\
+5 & Hi-Flow 300P 2.0 mil, 50\,psi & imp & --- & 0.102--0.127 & --- & 1.23 & 0.99 & 2.15 & [5] \\
+6 & Hi Flow THF 500, 50\,psi & imp & --- & 0.127 & --- & 4.52 & 3.64 & 7.92 & [6] \\
+7 & TGP 2400, 1.016\,mm, 30\% & meas. & 2.4 & 0.711 & 0.97 & 3.94 & 3.17 & 6.90 & [7] \\
+8 & TGP 2400, 0.508\,mm, 30\% & bulk & 2.4 & 0.356 & 1.0 & 2.48 & 2.00 & 4.35 & [7] \\
+9 & TGP 3000, 0.381\,mm, 20\% & bulk & 3.0 & 0.305 & 1.0\,\A & 2.02 & 1.62 & 3.54 & [8] \\
+10 & TGP 3000, 0.508\,mm, 30\% & bulk & 3.0 & 0.356 & 1.0\,\A & 2.19 & 1.76 & 3.83 & [8] \\
+11 & TGP 3000M, 1.0\,mm, 30\% & bulk & 3.0 & 0.700 & 1.0\,\A & 3.33 & 2.69 & 5.85 & [9] \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item \textbf{Admissible for TSC with one rigid plate:} rows 7--11, which are compliant. Rows 1--6 need per-device clamping.
+\item \textbf{Admissible for BSC:} all rows.
+\item \textbf{Sensitivity sweep (Objective 2), bulk mode:}
+\begin{itemize}
+\item $k\in\{2.4,\,3.0\}$\,W/(m\,K), the sourced values.
+\item $t_0\in\{0.254,\,0.381,\,0.508,\,1.016,\,1.5,\,2.0\}$\,mm, within the data-sheet ranges.
+\item $\delta\in\{10,\,20,\,30\}\%$.
+\item $\Rpp_c\in\{0.5,\,1.0,\,1.5\}$\,K\,cm$^2$/W, centered on the derived 1.0 \A.
+\end{itemize}
+\item \textbf{Impedance mode:} sweep $p\in\{10,25,50,100,200\}$\,psi.
+\end{itemize}
+
+\section{Impact on pipeline v2}
+\begin{itemize}
+\item \textbf{The v2 baseline TIM is not admissible.} It used 5\,W/(m\,K), 300\,$\mu$m and $\Rpp_c=0$, giving 0.60\,K\,cm$^2$/W, or 0.48\,K/W at the Q-DPAK tab. Replace the TSC regression TIM with row 10 (TGP 3000, 0.508\,mm, 30\%): 2.19\,K\,cm$^2$/W, 1.76\,K/W.
+\item \textbf{The BSC vs.\ TSC margin is no longer clear-cut.} v2 called the outcome robust. At the Q-DPAK tab, admissible TIMs give 0.62--3.64\,K/W, which overlaps the BSC FR-4 via array (1.1--3.4\,K/W).
+\begin{itemize}
+\item BSC still carries both the vias and an insulating TIM (1.36--7.92\,K/W at $A_{pad}$), so TSC likely still wins on FR-4.
+\item The margin now depends on TIM choice, clamping pressure, and the BSC TIM area. The BSC bottom-copper spreading extension in v2 \S7 matters for that area.
+\item BSC on IMS is the case that could close the gap.
+\end{itemize}
+\item \textbf{THF 500 may not reflow.} Its 65\,\textdegree C transition equals the coolant inlet temperature, so it may not reflow at light load. Its impedance values assume preconditioning at 70\,\textdegree C [6].
+\end{itemize}
+
+\section{MATLAB data (paste-ready)}
+\begin{lstlisting}
+% HV-insulating TIM catalog (SI units). Supersedes pipeline v2 Sec. 3.3.
+Cimp   = 6.4516e-4;            % 1 degC*in^2/W -> m^2*K/W
+p_tab  = [10 25 50 100 200];   % psi, datasheet pressure points
+Rc_gap = 1.0e-4;               % m^2*K/W, derived from TGP 2400 [7]
+
+mk = @(name,mode,carrier,k,t0,Rimp,Rc,Vbd,Tpc,compliant,src) struct( ...
+  'name',name,'mode',mode,'carrier',carrier,'k',k,'t0',t0,'Rimp',Rimp, ...
+  'Rc',Rc,'Vbd',Vbd,'Tpc',Tpc,'compliant',compliant,'src',src);
+
+tim = [ ...
+ mk('Sil-Pad 800','imp','fiberglass',1.6,0.127e-3,Cimp*[0.92 0.60 0.45 0.36 0.29],NaN,1700,NaN,false,'[3]')
+ mk('Sil-Pad K-10','imp','Kapton',1.3,0.150e-3,Cimp*0.2*ones(1,5),NaN,6000,NaN,false,'[4] flat-plate')
+ mk('Hi-Flow 300P 1.0mil','imp','polyimide',NaN,0.127e-3,Cimp*[0.13 0.13 0.12 0.12 0.12],NaN,5000,55,false,'[5]')
+ mk('Hi-Flow 300P 1.5mil','imp','polyimide',NaN,0.127e-3,Cimp*[0.17 0.16 0.16 0.16 0.15],NaN,5000,55,false,'[5]')
+ mk('Hi-Flow 300P 2.0mil','imp','polyimide',NaN,0.127e-3,Cimp*[0.19 0.19 0.19 0.18 0.18],NaN,5000,55,false,'[5]')
+ mk('Hi Flow THF 500','imp','PEN',NaN,0.127e-3,Cimp*[0.79 0.71 0.70 0.67 0.61],NaN,4000,65,false,'[6]')
+ mk('Gap Pad TGP 2400','bulk','fiberglass',2.4,[0.254 0.381 0.508 1.016 1.524 2.032]*1e-3,NaN,Rc_gap,3000,NaN,true,'[7]')
+ mk('Gap Pad TGP 3000','bulk','fiberglass',3.0,[0.254 0.381 0.508 1.016 1.524 2.032]*1e-3,NaN,Rc_gap,3000,NaN,true,'[8] Rc [A]')
+ mk('Gap Pad TGP 3000M','bulk','none',3.0,[1.0 1.5 2.0 2.5 3.18]*1e-3,NaN,Rc_gap,6000,NaN,true,'[9] Rc [A]') ];
+
+% Validation: TGP 2400 measured at t0 = 1.016 mm, 10/20/30 % deflection [7]
+R_tgp2400_meas = Cimp*[0.75 0.68 0.61];   % bulk model must reproduce these
+
+function Rpp = timRpp(tm, p_psi, t0, defl, p_tab)
+% Area-specific TIM resistance [m^2*K/W]; R_TIM = Rpp / A_TIM
+switch tm.mode
+  case 'imp'    % laminated: measured impedance vs clamping pressure
+    p   = min(max(p_psi, p_tab(1)), p_tab(end));   % clamp to data range
+    Rpp = interp1(p_tab, tm.Rimp, p);
+  case 'bulk'   % gap pad: conduction at compressed thickness + contact
+    Rpp = t0*(1 - defl)/tm.k + tm.Rc;
+end
+end
+\end{lstlisting}
+Regression checks, with $A_{TIM}=1.2406\times10^{-4}$\,m$^2$:
+\begin{itemize}
+\item TGP 3000, $t_0=0.508$\,mm, $\delta=0.30$: $\Rpp=2.185\times10^{-4}$\,m$^2$K/W, $R_{TIM}=1.762$\,K/W.
+\item Sil-Pad 800 at 50\,psi: $2.903\times10^{-4}$\,m$^2$K/W and 2.340\,K/W.
+\item Hi-Flow 300P (1.0\,mil) at 50\,psi: $0.774\times10^{-4}$\,m$^2$K/W and 0.624\,K/W.
+\item TGP 2400, $t_0=1.016$\,mm, $\delta=0.20$, bulk mode: $4.387\times10^{-4}$\,m$^2$K/W, which matches the measured value.
+\end{itemize}
+
+\section{Caveats}
+\begin{itemize}
+\item All values are typical, not specifications; each data sheet says so.
+\item ASTM D5470 impedance includes interfacial resistance and depends on surface roughness, flatness and pressure [3, 5--7].
+\item Sil-Pad K-10's value uses a different test method [4].
+\item Breakdown voltage is a short-term AC test at the supplied thickness. Voids, edges and aging reduce what the material withstands in service.
+\item Hosting of the data sheets:
+\begin{itemize}
+\item Sources [3], [5] and [7] are copies of manufacturer data sheets hosted by third parties.
+\item Sources [4], [8] and [9] are Henkel TDSs hosted by Mouser.
+\item Source [6] is hosted by Henkel.
+\item Henkel product pages currently redirect, so check current TDS revisions before final values.
+\end{itemize}
+\end{itemize}
+
+\section*{Sources}
+\footnotesize
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2.2em, itemsep=1pt]
+\item Infineon, IMDQ65R007M2H datasheet (Q-DPAK), Rev.~2.1, 2025-01-16 (team copy): Table 2, insulation withstand voltage n.a.; Table 3, $R_{th(j\text{-}c)}$.
+\item Infineon, IMBG65R007M2H datasheet (TO-263-7), Rev.~2.1, 2024-02-15 (team copy): Table 2, insulation withstand voltage n.a.
+\item Bergquist, Sil-Pad 800 product data sheet, PDS\_SP\_800\_12.08. \url{https://www.ickey.cn/static-pf/datasheet/f2/16/2243/f2/450882b8177981bdfaf2208ade0332b2.pdf}
+\item Henkel, TDS BERGQUIST SIL PAD TSP K1300 (known as Sil-Pad K-10), Aug.~2022. \url{https://www.mouser.com/datasheet/2/48/BERGQUIST_SIL_PAD_TSP_K1300_en_GL-3324426.pdf}
+\item Bergquist, Hi-Flow 300P product data sheet, PDS\_HF\_300P\_12.08. \url{https://static.chipdip.ru/lib/985/DOC011985212.pdf}
+\item Henkel, TDS BERGQUIST HI FLOW THF 500 (known as Hi-Flow 625), Apr.~2020. \url{https://datasheets.tdx.henkel.com/BERGQUIST-HI-FLOW-THF-500-en_GL.pdf}
+\item Henkel, TDS BERGQUIST GAP PAD TGP 2400 (known as Gap Pad 2500S20), Nov.~2018. \url{https://static.chipdip.ru/lib/069/DOC012069060.pdf}
+\item Henkel, TDS BERGQUIST GAP PAD TGP 3000 (known as Gap Pad 3000S30), Apr.~2021. \url{https://www.mouser.com/datasheet/2/48/TGP_3000_EN-2511058.pdf}
+\item Henkel, TDS BERGQUIST GAP PAD TGP 3000M, Mar.~2019. \url{https://www.mouser.com/datasheet/2/48/Bergquist_08052021_tgp_3000m_en-2508343.pdf}
+\item Electronics Cooling, ``Top 20 considerations for selecting thermal interface materials,'' Aug.~2007. \url{https://electronics-cooling.com/2007/08/top-20-considerations-for-selecting-thermal-interface-materials}
+\end{enumerate}
+
+\end{document}

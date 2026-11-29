@@ -1,0 +1,316 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array}
+\usepackage{enumitem}
+\usepackage{circuitikz}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\titlespacing*{\section}{0pt}{1.4ex}{0.6ex}
+\titlespacing*{\subsection}{0pt}{1.0ex}{0.4ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=0.5pt,topsep=1.5pt,leftmargin=1.3em}
+\newcommand{\Reff}{R_{\mathrm{eff}}}
+\newcommand{\A}{\textbf{[A]}}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Liquid Cold Plate Thermal Pipeline}\\[3pt]
+EV traction-inverter MOSFET: junction-to-coolant model and MATLAB implementation spec\\[2pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic) \quad$\bullet$\quad draft, November 2026}
+\end{center}
+
+\section*{Scope and conventions}
+\begin{itemize}
+\item Steady state; one device position on a liquid cold plate; the design case is the \emph{last} device in the flow (lowest $h$, warmest fluid). SI units; temperatures in \textdegree C, differences in K.
+\item Baseline architecture: bottom-side-cooled package, case pad $\to$ TIM $\to$ cold plate base $\to$ channels. A PCB layer and dual-side cooling are switchable extensions (\S7).
+\item \A{} marks an assumed placeholder (\S8). Everything else is a definition or a cited correlation.
+\end{itemize}
+
+\section{Backbone}
+\[
+T_j = T_{in} + q\,\Reff, \qquad
+\Reff = \underbrace{R_{jc} + R_{TIM} + R_{base} + R_{conv}}_{R_{dev}} \;+\; R_{cal}
+\]
+\begin{itemize}
+\item $T_{ref}=T_{in}$, the coolant temperature at the cold-plate inlet. The vehicle loop (pump, radiator) is a boundary condition, not modeled. Baseline: 50/50 water--ethylene glycol, $T_{in}=65$\,\textdegree C, $\dot V=10$\,L/min (NREL).
+\item Compare cooling strategies by $T_j$ or margin $T_{j,max}-T_j$, never by $R$ alone: strategies change $T_{ref}$ as well as $R$.
+\item Fluid properties at $T_{in}$; the bulk rise across the plate is $\sum q/(\dot m c_p)\approx 1$\,K per 600\,W.
+\end{itemize}
+
+\begin{center}
+\begin{circuitikz}[scale=0.82, transform shape]
+\draw[-latex, thick] (-1.1,0) -- node[above]{$q$} (-0.08,0);
+\draw (0,0) node[circ,label=above:$T_j$]{}
+  to[R, l=$R_{jc}$, a=\scriptsize package] (2.4,0) node[circ,label=above:$T_c$]{}
+  to[R, l=$R_{TIM}$, a=\scriptsize TIM] (4.8,0) node[circ,label=above:$T_s$]{}
+  to[R, l=$R_{base}$, a=\scriptsize 1D + spreading] (7.2,0) node[circ,label=above:$T_w$]{}
+  to[R, l=$R_{conv}$, a=\scriptsize channels + fins] (9.6,0) node[circ,label=above:$T_{m,N}$]{}
+  to[R, l=$R_{cal}$, a=\scriptsize fluid rise] (12.0,0) node[circ,label=above:$T_{in}$]{};
+\end{circuitikz}
+\end{center}
+
+\section{Heat source $q(T_j)$}
+Default analytical model. It assumes sinusoidal phase current and synchronous rectification (the channel conducts in both directions), and it neglects dead time and current ripple.
+\[
+P_{cond}=\tfrac14\,R_{DS(on)}(T_j)\,I_{pk}^2,\qquad
+P_{sw}=\frac{f_{sw}}{\pi}\,(E_{on}+E_{off})_{ref}\,\frac{I_{pk}}{I_{ref}}\,\frac{V_{dc}}{V_{ref}},\qquad
+q=P_{cond}+P_{sw}
+\]
+\[
+R_{DS(on)}(T_j)=R_{DS(on),25}\left[1+a_1(T_j-25)+a_2(T_j-25)^2\right]\qquad(a_1,a_2\ \text{fitted to the datasheet normalized curve})
+\]
+\begin{itemize}
+\item $P_{cond}$ is independent of modulation index and power factor (sine or space-vector PWM). For $P_{sw}$, each switch hard-switches during half the fundamental period, and energies are assumed linear in $I$ and $V$ about the datasheet test point.
+\item $q$ depends on the operating point and the device, not on the cooling strategy. The strategy enters only through $T_j$.
+\item Option: replace this model with a Simulink-derived lookup $q(T_j, I_{pk},\dots)$; the solver in \S6 is unchanged.
+\end{itemize}
+
+\section{Conduction stack (junction to wetted surface)}
+\subsection{Package}
+$R_{jc}=0.19$\,K/W (datasheet). Under the JESD51-14 definition this runs from the junction to the exposed pad held near isothermal. It already contains the die, die attach and lead frame, so the device thickness (4.5\,mm) is \emph{not} used thermally.
+
+\subsection{TIM (variation study)}
+\[
+R_{TIM}=\frac{BLT}{k_{TIM}\,A_{TIM}}+\frac{R''_c}{A_{TIM}},\qquad A_{TIM}\approx A_{src}=L_d W_d
+\]
+\begin{itemize}
+\item $R''_c=R''_{c,1}+R''_{c,2}$ covers contact at both faces. ASTM D5470 data supply both terms: plotted against thickness, the measured impedance has slope $1/k_{TIM}$ and intercept $R''_c$. Alternatively, use the datasheet impedance $R''_{TIM}(BLT,\text{pressure})/A_{TIM}$ and set $R''_c=0$.
+\item Insulation: the high-side case pad sits at DC$+$ and the low-side pad at the switch node. Against a grounded cold plate, the TIM must be a rated insulator unless isolation is provided elsewhere (PCB or IMS dielectric). This restricts the admissible classes in the table below.
+\item Scale: $A_{TIM}\approx1.04$\,cm$^2$, so 100\,$\mu$m at 3\,W/(m\,K) gives 0.32\,K/W, about $1.7\,R_{jc}$. The TIM is a first-order term.
+\item Output metric (Objective 2): TIM share $\phi_{TIM}=R_{TIM}/\Reff$.
+\end{itemize}
+\begin{center}
+\small
+\begin{tabular}{@{}lccl@{}}
+\toprule
+TIM class & $k_{TIM}$ [W/(m\,K)] & $BLT$ [$\mu$m] & HV insulator \\
+\midrule
+Thermal grease & 1--6 & 25--75 & no \\
+Phase-change material & 1--5 & 25--125 & no (unless on a dielectric film) \\
+Insulating pad with carrier & 1--3.5 & 100--300 & yes (rated breakdown) \\
+Gap pad / gap filler & 1--10 & 250--2000 & yes \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize Typical order-of-magnitude ranges for setting sweep bounds only; use vendor impedance at the actual clamping pressure.}
+\end{center}
+Default sweep grid \A:
+\begin{itemize}
+\item $k_{TIM}\in\{1,2,3,5,8,12\}$\,W/(m\,K)
+\item $BLT\in\{25,50,100,200,500,1000\}$\,$\mu$m
+\item $R''_c\in\{0,\,0.1,\,0.3\}$\,K\,cm$^2$/W
+\end{itemize}
+Tag each point with its class, and keep only insulating classes for direct case contact.
+
+\subsection{Cold plate base: 1D conduction + spreading (Lee et al., 1995)}
+Devices sit in a row along the flow, so device $i$ owns the base area $A_p=W_{cp}L/N_{dev}$, with $W_{cp}=N_{ch}(w+t_w)$.
+\[
+r_1=\sqrt{A_{src}/\pi},\quad r_2=\sqrt{A_p/\pi},\quad \epsilon=\frac{r_1}{r_2},\quad \tau=\frac{t_b}{r_2},\quad Bi=\frac{h_{eff}\,r_2}{k_{cp}}
+\]
+\[
+\lambda=\pi+\frac{1}{\sqrt{\pi}\,\epsilon},\qquad
+\Phi=\frac{\tanh(\lambda\tau)+\lambda/Bi}{1+(\lambda/Bi)\tanh(\lambda\tau)},\qquad
+R_{base}=\underbrace{\frac{t_b}{k_{cp}A_p}}_{R_{1D}}+\underbrace{\frac{(1-\epsilon)\,\Phi}{\pi\,k_{cp}\,r_1}}_{R_{sp}}
+\]
+\begin{itemize}
+\item $h_{eff}$ comes from \S4, so compute convection before spreading.
+\item $R_{1D}$ uses the plate area $A_p$. Do not also add $t_b/(k_{cp}A_{src})$, which would double count.
+\item The formula gives the center (maximum) value. Rectangles are mapped to circles of equal area, which is rough when $A_p$ has an aspect ratio $\gtrsim2$.
+\item Limit checks: $Bi\to\infty\Rightarrow\Phi\to\tanh(\lambda\tau)$; $Bi\to0\Rightarrow\Phi\to\coth(\lambda\tau)$.
+\end{itemize}
+
+\section{Convection: heat transfer procedure applied to the cold plate}
+\textbf{Geometry and flow.} $N_{ch}$ rectangular channels of $w\times H$, length $L$, wall thickness $t_w$.
+\[
+A_c=wH,\qquad P=2(w+H),\qquad D_h=\frac{4A_c}{P},\qquad \epsilon_{ch}=\frac{\min(w,H)}{\max(w,H)}
+\]
+\[
+\dot m=\rho\dot V,\qquad \bar u=\frac{\dot V}{N_{ch}A_c},\qquad
+Re=\frac{\rho\bar uD_h}{\mu}=\frac{4\dot m}{\mu N_{ch}P},\qquad Pr=\frac{\mu c_p}{k}
+\]
+\textbf{Regime.} Laminar for $Re<2300$, transitional for $2300\le Re<4000$, turbulent for $Re\ge4000$. The onset depends on the inlet and manifold, so report both cases near a boundary.
+
+\textbf{Development.} Laminar: $L_h=0.05\,Re\,D_h$ and $L_t=0.05\,Re\,Pr\,D_h$. Turbulent ($Pr\gtrsim0.7$): $L_h\approx L_t\approx10\,D_h$. Graetz number $Gz=D_hRePr/L$. For glycol ($Pr\approx10$), a laminar plate is thermally developing over its whole length.
+
+\textbf{Mean Nusselt number} ($D_h$ basis, uniform wall flux).
+\begin{itemize}
+\item Laminar (Lévêque). The velocity profile is developed because $Pr\gg1$, and the thermal boundary layer is thin; accurate for $Gz\gtrsim100$:
+\[
+\overline{Nu}_{lam}=\max\!\left(1.95\,Gz^{1/3},\;Nu_{fd}\right)
+\]
+\[
+Nu_{fd}=8.235\left(1-2.0421\epsilon_{ch}+3.0853\epsilon_{ch}^2-2.4765\epsilon_{ch}^3+1.0578\epsilon_{ch}^4-0.1861\epsilon_{ch}^5\right)
+\]
+($Nu_{fd}$: Shah--London, fully developed, H1 condition.) Optional shape factor on the Lévêque term: $(fRe_{D_h}/16)^{1/3}$, with $fRe_{D_h}=24\left(1-1.3553\epsilon_{ch}+1.9467\epsilon_{ch}^2-1.7012\epsilon_{ch}^3+0.9564\epsilon_{ch}^4-0.2537\epsilon_{ch}^5\right)$; it stays within $\pm5\%$ of 1 for $0.25\le\epsilon_{ch}\le1$.
+\item Turbulent: Gnielinski (1976), valid for $3000\lesssim Re\lesssim5\times10^6$ and $0.5\lesssim Pr\lesssim2000$, with an entrance factor:
+\[
+\overline{Nu}_{turb}=\frac{(f/8)(Re-1000)Pr}{1+12.7\sqrt{f/8}\,\left(Pr^{2/3}-1\right)}\left[1+\left(\frac{D_h}{L}\right)^{2/3}\right],\qquad f=\left(0.790\ln(Re)-1.64\right)^{-2}\ \text{(Darcy)}
+\]
+\item Transitional: Gnielinski (2013) linear interpolation, $\overline{Nu}=(1-\gamma)\,\overline{Nu}_{lam}\big|_{Re=2300}+\gamma\,\overline{Nu}_{turb}\big|_{Re=4000}$, with $\gamma=(Re-2300)/1700$.
+\end{itemize}
+Then $\bar h=\overline{Nu}\,k/D_h$.
+
+\textbf{Device position} (laminar Lévêque branch only; otherwise $S=1$). Since the local $h\propto x^{-1/3}$, device $i$ spanning $[x_1,x_2]$ sees
+\[
+h_i=S_i\,\bar h,\qquad S_i=\frac{L^{1/3}\left(x_2^{2/3}-x_1^{2/3}\right)}{x_2-x_1}.
+\]
+For six equal segments, $S_1=1.82$ and $S_6=0.69$.
+
+\textbf{Channel walls as fins.} The wall tip at the lid is treated as adiabatic, and the lid area is neglected (conservative):
+\[
+m_f=\sqrt{\frac{2h_i}{k_{cp}t_w}},\qquad \eta_f=\frac{\tanh(m_fH)}{m_fH},\qquad
+h_{eff,i}=h_i\,\frac{w+2\eta_fH}{w+t_w},\qquad R_{conv}=\frac{1}{h_{eff,i}\,A_p}
+\]
+$h_{eff}$ is the convection per unit of base footprint. It is also the $h$ in Lee's $Bi$.
+
+\textbf{Caloric.} The local bulk temperature at device $i$ is $T_{m,i}=T_{in}+\left(\sum_{j<i}q_j+\tfrac12q_i\right)/(\dot mc_p)$. With equal $q$ for every device (conservative), the last device has
+\[
+R_{cal}=\frac{N_{dev}-\tfrac12}{\dot m\,c_p}.
+\]
+Plate-level check (uniform heating, mean $h$, total plate heat):
+\[
+R_{plate}=\frac{1}{\dot mc_p\left[1-\exp(-NTU)\right]},\qquad NTU=\frac{\bar h_{eff}\,W_{cp}L}{\dot mc_p},\qquad R_{plate}\approx\frac{1}{\bar h_{eff}W_{cp}L}+\frac{1}{2\dot mc_p}\ \ (\text{small }NTU)
+\]
+
+\section{Pressure drop and cooling power}
+Laminar, developing flow (Muzychka--Yovanovich, 2004; Fanning friction factor, $\sqrt{A}$ basis):
+\[
+f_{app}Re_{\sqrt A}=\left[\left(fRe_{\sqrt A}\right)^2+\left(\frac{3.44}{\sqrt{z^+}}\right)^2\right]^{1/2},\qquad
+fRe_{\sqrt A}=\frac{12}{\sqrt{\epsilon_{ch}}\,(1+\epsilon_{ch})\left[1-\frac{192\,\epsilon_{ch}}{\pi^5}\tanh\left(\frac{\pi}{2\epsilon_{ch}}\right)\right]}
+\]
+\[
+z^+=\frac{L}{\sqrt{A_c}\,Re_{\sqrt A}},\qquad Re_{\sqrt A}=\frac{\rho\,\bar u\sqrt{A_c}}{\mu},\qquad f_{app}=\frac{f_{app}Re_{\sqrt A}}{Re_{\sqrt A}}
+\]
+Turbulent: Fanning $f_{app}=f/4$, with the Darcy $f$ from \S4. Transitional: take the larger of the two (conservative).
+\[
+\Delta P=4f_{app}\frac{L}{D_h}\frac{\rho\bar u^2}{2}+K_{minor}\frac{\rho\bar u^2}{2},\qquad P_{pump}=\frac{\dot V\Delta P}{\eta_{pump}}\quad(\text{also report the ideal }\dot V\Delta P)
+\]
+Fanning and Darcy factors differ by a factor of 4; keep them separate.
+
+\section{Assembly, solve, outputs}
+Per sweep point:
+\begin{enumerate}[leftmargin=1.6em]
+\item Load inputs (\S8) and fluid properties at $T_{in}$.
+\item Compute geometry, $Re$, $Pr$, $Gz$ and the regime. Raise flags for: $Gz<100$ (Lévêque less accurate), transitional flow, and $L>L_t$ (thermally developed).
+\item $\overline{Nu}\to\bar h\to h_N=S_N\bar h\to$ fins $\to h_{eff,N}$.
+\item For the last device: $R_{TIM}$, $R_{base}(h_{eff,N})$, $R_{conv}$, $R_{cal}\to\Reff$.
+\item Solve $T_j^{(k+1)}=T_{in}+q\big(T_j^{(k)}\big)\Reff$ by fixed-point iteration from $T_j^{(0)}=T_{in}$, with tolerance 0.01\,K and at most 200 iterations. It converges only if the loop gain $G=\Reff\,\partial q/\partial T_j<1$; otherwise flag thermal runaway (no steady state). Check: with linear $R_{DS(on)}(T)$, $T_j-T_{in}=\Reff\,q(T_{in})/(1-G)$.
+\item Outputs:
+\begin{enumerate}[label=(\arabic*), leftmargin=1.6em]
+\item $T_j$ vs.\ $I_{pk}$ (or $q$).
+\item Power at the limit, which needs no iteration:
+\[
+q_{max}=\frac{T_{j,max}-T_{in}}{\Reff},\qquad I_{pk,max}=\frac{-b+\sqrt{b^2+4aq_{max}}}{2a},
+\]
+\[
+a=\frac{R_{DS(on)}(T_{j,max})}{4},\qquad b=\frac{f_{sw}(E_{on}+E_{off})_{ref}V_{dc}}{\pi I_{ref}V_{ref}}
+\]
+\item $\Delta P$ and $P_{pump}$.
+\end{enumerate}
+Also report $\phi_{TIM}$ and the full resistance breakdown.
+\item Validation:
+\begin{itemize}
+\item Energy balance: $\dot mc_p(T_{out}-T_{in})=\sum q_i$.
+\item Regression values (\S9).
+\item Limit checks (\S3.3).
+\item Loop gain $G<1$.
+\end{itemize}
+Comparing $R_{jc}$ with the datasheet is an identity here, because $R_{jc}$ is taken from it.
+\end{enumerate}
+
+\textbf{Sweeps} (cold-plate versions of the working-document list):
+\begin{itemize}
+\item TIM: $k_{TIM}$, $BLT$, $R''_c$, by class.
+\item $\dot V$, replacing airflow.
+\item $T_{in}$, replacing ambient temperature.
+\item $I_{pk}$ or $q$.
+\item Optional geometry: $t_b$, $k_{cp}$ (Al vs.\ Cu), $N_{ch}$, $w$, $H$.
+\end{itemize}
+
+\textbf{MATLAB structure (suggested).}
+\begin{itemize}
+\item One input struct \texttt{p}.
+\item Flow and convection functions: \texttt{channelFlow}, \texttt{nusselt}, \texttt{finEff}, \texttt{pressureDrop}.
+\item Conduction and solver functions: \texttt{timResistance}, \texttt{spreadingLee}, \texttt{lossModel}, \texttt{solveTj}.
+\item Each returns values plus a \texttt{flags} struct.
+\item Vectorize sweeps with \texttt{ndgrid}, and store the resistance breakdown at every grid point.
+\end{itemize}
+
+\section{Extensions (switches, default off)}
+\begin{itemize}
+\item \textbf{PCB layer} (bottom-side-cooled surface-mount part soldered to a board), inserted between $R_{jc}$ and $R_{TIM}$:
+\[
+R_{PCB}=R_{sold}+\left(R_{via}^{-1}+R_{FR4}^{-1}\right)^{-1}
+\]
+\[
+R_{via}=\frac{t_{PCB}}{N_v\,k_{Cu}\,\pi\left[(d/2)^2-(d/2-t_p)^2\right]},\qquad
+R_{FR4}=\frac{t_{PCB}}{k_{FR4}\left(A_{pad}-N_v\pi d^2/4\right)}
+\]
+\item \textbf{Dual-side cooling}: $R_{dev}=\left(R_{top}^{-1}+R_{bot}^{-1}\right)^{-1}$, where each path has its own $R_{jc}$, TIM, base and convection.
+\begin{itemize}
+\item Both paths reference $T_{m,i}$, and heat from both sides enters the fluid.
+\item Datasheet top and bottom $R_{jc}$ values are single-path measurements (JESD51-14), so the parallel combination is approximate.
+\end{itemize}
+\item \textbf{Full combined-entry Nusselt model} (Muzychka--Yovanovich, 2004) for $Pr\approx1$ or $Gz<100$.
+\end{itemize}
+
+\section{Input parameters}
+\begin{center}
+\small
+\begin{tabular}{@{}l>{\raggedright}p{5.3cm}>{\raggedright}p{4.7cm}>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+Group & Parameter & Baseline & Status \\
+\midrule
+Device & footprint $L_d\times W_d$ & $10.2\times10.2$\,mm & $L_d$ given; $W_d$ \A{} (square) \\
+ & thickness & 4.5\,mm & given; not used thermally \\
+ & $R_{jc}$ & 0.19\,K/W & given (datasheet) \\
+ & $T_{j,max}$ & 175\,\textdegree C & \A{}; confirm on datasheet \\
+ & $R_{DS(on),25}$, $a_1$, $a_2$; $(E_{on}+E_{off})_{ref}$ at $I_{ref},V_{ref}$ & --- & needed (datasheet) \\
+Operating & $V_{dc}$, $I_{pk}$, $f_{sw}$ & --- & needed \\
+ & $N_{dev}$ along the flow & 6 & \A{} \\
+TIM & $k_{TIM}$, $BLT$, $R''_c$ & 3\,W/(m\,K), 100\,$\mu$m, 0 & \A{}; swept \\
+Cold plate & $k_{cp}$ & 167\,W/(m\,K) & \A{} Al 6061-T6 (Cu $\approx390$) \\
+ & $t_b$ & 3\,mm & \A{} \\
+ & $N_{ch}$, $w$, $H$, $t_w$, $L$ & 20; 2, 5, 1, 150\,mm & \A{} \\
+Coolant & fluid, $T_{in}$, $\dot V$ & 50/50 WEG, 65\,\textdegree C, 10\,L/min & NREL baseline \\
+ & $\rho$, $k$, $c_p$, $\mu$ at 70\,\textdegree C & 1038\,kg/m$^3$; 0.42\,W/(m\,K); 3494\,J/(kg\,K); 1.26\,mPa\,s & NREL \\
+Hydraulics & $K_{minor}$, $\eta_{pump}$ & 1.5; --- & \A{} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Regression test}
+Baseline inputs above, with $q$ fixed at 100\,W (loss model bypassed). An implementation should reproduce these values to $<0.5\%$.
+\begin{center}
+\small
+\begin{tabular}{@{}lr@{\qquad}lr@{\qquad}lr@{}}
+\toprule
+$Re$ & 1962 & $h_6$ [W/(m$^2$K)] & 1440 & $R_{conv}$ [K/W] & 0.129 \\
+$Pr$ & 10.48 & $\eta_f$ (at $h_6$) & 0.877 & $R_{cal}$ [K/W] & 0.0091 \\
+$Gz$ & 392 & $h_{eff,6}$ [W/(m$^2$K)] & 5170 & $\Reff$ [K/W] & 1.012 \\
+$L_h$, $L_t$ [m] & 0.280, 2.94 & $A_p$ [cm$^2$] & 15.0 & $T_j$ at 100\,W [\textdegree C] & 166.2 \\
+$Nu_{fd}$, $\overline{Nu}_{lam}$ & 4.48, 14.3 & $Bi$, $\Phi$ & 0.677, 1.44 & $\phi_{TIM}$ & 0.317 \\
+$\bar h$ [W/(m$^2$K)] & 2097 & $R_{1D}$, $R_{sp}$ [K/W] & 0.0120, 0.352 & $R_{plate}$ [K/W] & 0.0162 \\
+$S_6$ & 0.687 & $R_{TIM}$ [K/W] & 0.320 & $\Delta P_{ch}$, $\Delta P_{minor}$ [Pa] & 1028, 541 \\
+ & & & & ideal $\dot V\Delta P$ [W] & 0.261 \\
+\bottomrule
+\end{tabular}
+\end{center}
+In this placeholder design, base spreading (0.35\,K/W) and the TIM (0.32\,K/W) dominate, convection is secondary (0.13\,K/W), and the fluid rise is about 1\%. Base thickness and material are therefore worth sweeping alongside the TIM.
+
+\section*{References}
+\footnotesize
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2.2em, itemsep=0pt]
+\item T.\,L. Bergman, A.\,S. Lavine, F.\,P. Incropera, D.\,P. DeWitt, \emph{Fundamentals of Heat and Mass Transfer}, 7th/8th ed., Wiley. Ch.~3 (fins), Ch.~8 (internal flow, entry lengths), Ch.~11 (heat exchangers).
+\item R.\,K. Shah, A.\,L. London, \emph{Laminar Flow Forced Convection in Ducts}, Academic Press, 1978.
+\item Y.\,S. Muzychka, M.\,M. Yovanovich, ``Laminar forced convection heat transfer in the combined entry region of non-circular ducts,'' \emph{J. Heat Transfer} 126(1), 54--61, 2004.
+\item V. Gnielinski, \emph{Int. Chem. Eng.} 16, 1976; V. Gnielinski, ``On heat transfer in tubes,'' \emph{Int. J. Heat Mass Transfer} 63, 134--140, 2013.
+\item S. Lee, S. Song, V. Au, K.\,P. Moran, ``Constriction/spreading resistance model for electronics packaging,'' Proc. 4th ASME/JSME Thermal Engineering Joint Conf., vol.~4, 199--206, 1995.
+\item D. Graovac, M. Pürschel, A. Kiep, ``MOSFET power losses calculation using the data-sheet parameters,'' Infineon AN, 2006; D. Graovac, M. Pürschel, ``IGBT power losses calculation using the data-sheet parameters,'' Infineon AN, 2009.
+\item JEDEC JESD51-14 (2010), transient dual interface method for $R_{jc}$; ASTM D5470, thermal transmission properties of thermally conductive insulation materials.
+\item NREL, U.S. DOE Vehicle Technologies Office Annual Merit Review 2018, power electronics thermal management (50/50 WEG properties; 65\,\textdegree C coolant).
+\end{enumerate}
+
+\end{document}
