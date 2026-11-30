@@ -40,6 +40,16 @@
 %  - SI units inside the model; mm, kPa, K-cm^2/W and degC only for printing
 %    and plotting.
 %
+% Sec. 7 (optimization, settings in S.opt) works at the 1200 RPM load, for TSC
+% with per-device clamping (the only configuration that can carry it).
+%  - It searches channel count, width, depth, base thickness and plate
+%    material (Al/Cu) within machined-channel limits [A].
+%  - Outputs:
+%      - a Pareto front (lowest T_j vs. dP at 10 L/min);
+%      - the lowest-dP design with a 10 K margin;
+%      - the best case per configuration;
+%      - system curves (dP and T_j vs. flow) for the pump-selection step.
+%
 % Run from this folder:   >> coldPlateStudy
 %  or headless:           matlab -batch "coldPlateStudy"
 % Outputs: figures/*.png, results/*.csv, results/coldPlateStudy.mat
@@ -61,6 +71,26 @@ S.Dh     = unique([logspace(log10(0.75e-3), log10(5e-3), 60), S.DhBase]);   % [m
 
 S.dPbudgets = [2 5 10 20]*1e3;   % pressure-drop budgets for the summary tables [Pa]
 S.dPmaxPlot = 50e3;              % [A] designs above this dP are greyed out in the plots [Pa]
+
+% Optimization at one operating point (Sec. 7)
+S.opt.enable    = true;
+S.opt.iOp       = 1;                 % operating point to optimize (1 = 1200 RPM)
+S.opt.marginK   = 10;                % safety margin for the "margin pick" [K]
+S.opt.lim.twMin = 0.5e-3;            % [A] machined: minimum wall between channels [m]
+S.opt.lim.wMin  = 0.5e-3;            % [A] machined: minimum channel width [m]
+S.opt.lim.Hmin  = 1e-3;              % [A] minimum channel depth [m]
+S.opt.lim.Hmax  = 10e-3;             % [A] machined: maximum channel depth [m]
+S.opt.lim.ARmax = 10;                % [A] machined: maximum depth/width
+S.opt.lim.tb    = [2e-3 10e-3];      % [A] base thickness range [m]
+S.opt.materials = table(["Al 6061-T6"; "Cu"], ["Al"; "Cu"], [167; 390], ...
+    'VariableNames', {'name', 'short', 'k'});                       % plate materials [W/m-K]
+S.opt.grid.N    = 2:60;                                            % channel counts searched
+S.opt.grid.w    = logspace(log10(0.5e-3), log10(20e-3), 60);        % channel widths searched [m]
+S.opt.grid.H    = linspace(1e-3, 10e-3, 19);                       % channel depths searched [m]
+S.opt.GzMin     = 100;               % validity front: drop laminar designs below this Gz (Leveque range)
+S.opt.dPmax     = S.dPmaxPlot;       % fronts are limited to the plotting cap [Pa]
+S.opt.useFmincon = license('test', 'Optimization_Toolbox') && ~isempty(which('fmincon'));  % else fminsearch
+S.opt.VdotCurve = (2:1:20)/60000;    % flows for the system curves [m^3/s]
 
 S.here = fileparts(mfilename('fullpath'));
 if isempty(S.here), S.here = pwd; end
@@ -118,7 +148,16 @@ TimRes  = timGridResults(p0, cfgs, rows, ops);
 TimSens = timSensitivity(p0, tcat, ops);
 printTimSummary(TimRes, cfgs, rows, ops, p0);
 
-%% 7) Figures --------------------------------------------------------------------
+%% 7) Optimization at the 1200 RPM load ------------------------------------------------
+O = struct();
+if S.opt.enable
+    tic;
+    O = runOptimization(S, p0, cfgs, rows, ops, GT, BestG);
+    printOptimization(O, S, p0);
+    fprintf('Optimization: %.1f s\n', toc);
+end
+
+%% 8) Figures --------------------------------------------------------------------
 figs = gobjects(0);
 if S.makeFigures
     C = vizStyle();
@@ -128,9 +167,15 @@ if S.makeFigures
     figs(end+1) = plotTimSensitivity(TimSens, rows, ops, p0, C);
     figs(end+1) = plotGeometryMap(S, GT, rows, ops, p0, C);
     figs(end+1) = plotTradeoff(S, GT, rows, ops, p0, C);
+    if S.opt.enable
+        figs(end+1) = plotParetoFronts(O, S, p0, C);
+        figs(end+1) = plotFrontVariables(O, C);
+        figs(end+1) = plotOptimizedBreakdown(O, p0, C);
+        figs(end+1) = plotSystemCurves(O, p0, C);
+    end
 end
 
-%% 8) Save outputs -----------------------------------------------------------------
+%% 9) Save outputs -----------------------------------------------------------------
 if S.saveOutputs
     if ~exist(S.resDir, 'dir'), mkdir(S.resDir); end
     if ~isempty(regTable),  writetable(regTable,  fullfile(S.resDir, 'regression_v2.csv')); end
@@ -142,12 +187,22 @@ if S.saveOutputs
     writetable(TimSens, fullfile(S.resDir, 'tim_sensitivity.csv'));
     writetable(rows,    fullfile(S.resDir, 'tim_grid_rows.csv'));
     writetable([geometryTable(S, GT); geometryTable(S, GB)], fullfile(S.resDir, 'sweep_full.csv'));
+    Opt = O;                                          % the optimization results without the search arrays
+    if isfield(Opt, 'D'), Opt = rmfield(Opt, 'D'); end
+    if S.opt.enable
+        writetable(O.frontTable, fullfile(S.resDir, 'optimized_front.csv'));
+        writetable(O.picks,      fullfile(S.resDir, 'optimized_picks.csv'));
+        writetable(O.allConfigs, fullfile(S.resDir, 'optimized_all_configs.csv'));
+        writetable(O.sysCurves,  fullfile(S.resDir, 'system_curves.csv'));
+    end
     save(fullfile(S.resDir, 'coldPlateStudy.mat'), 'S', 'p0', 'ops', 'tcat', 'rows', 'cfgs', 'r0', ...
-        'GT', 'GB', 'Cases', 'Comp', 'BestG', 'TimRes', 'TimSens', 'regTable', 'unitTable');
+        'GT', 'GB', 'Cases', 'Comp', 'BestG', 'TimRes', 'TimSens', 'regTable', 'unitTable', 'Opt');
     if ~isempty(figs)
         if ~exist(S.figDir, 'dir'), mkdir(S.figDir); end
         names = ["fig1_architecture_breakdown", "fig2_Tj_vs_q", "fig3_tim_catalog", ...
-                 "fig4_tim_sensitivity", "fig5_geometry_map_TSC", "fig6_thermal_hydraulic_tradeoff"];
+                 "fig4_tim_sensitivity", "fig5_geometry_map_TSC", "fig6_thermal_hydraulic_tradeoff", ...
+                 "fig7_pareto_fronts", "fig8_front_design_variables", "fig9_optimized_breakdown", ...
+                 "fig10_system_curves"];
         for i = 1:numel(figs)
             exportgraphics(figs(i), fullfile(S.figDir, names(i) + ".png"), ...
                 'Resolution', 200, 'BackgroundColor', C.surface);
@@ -1335,4 +1390,629 @@ dT = q*(rows.Rpp(kR) - rows.Rpp(kB))/p0.Acase;
 subtitle(ax, {sprintf('Each dot is a feasible geometry with \\DeltaP \\leq %g kPa.', S.dPmaxPlot/1e3), ...
     sprintf('With one rigid plate (best compliant pad: %s) every dot moves up %.0f \\circC.', rows.short(kR), dT)}, ...
     'Color', C.ink2);
+end
+
+
+%% ===========================================================================
+%  Optimization (Sec. 7)
+%  ===========================================================================
+
+function O = runOptimization(S, p0, cfgs, rows, ops, GT, BestG)
+% Design optimization at one operating point:
+%  1. Exhaustive search over (N_ch, w, H) per architecture x plate material.
+%     Each geometry gets its exact optimal base thickness, because t_b only
+%     changes R_1D + R_sp (not h_eff or dP).
+%  2. Pareto fronts in (dP, T_j). A validity front drops laminar designs with
+%     Gz < GzMin (outside the Leveque range).
+%  3. Picks: best per dP budget, the margin pick, and the max margin. They are
+%     refined with fmincon (or fminsearch) at N*-1 .. N*+1.
+%  4. Best achievable design per configuration and material.
+%  5. System curves (dP and T_j vs. flow) for the showcase designs.
+lim  = S.opt.lim;
+mats = S.opt.materials;
+q    = ops.qDev(S.opt.iOp);
+p0.twMin = lim.twMin;
+O.q = q;  O.op = ops.short(S.opt.iOp);  O.lim = lim;  O.mats = mats;
+O.useFmincon   = S.opt.useFmincon;
+O.variants     = ["nominal", "Gz >= " + S.opt.GzMin];
+O.todayVariant = "v2 sweep (H 5 mm, t_b 3 mm, Al)";
+O.marginLabel  = sprintf("%g K margin pick", S.opt.marginK);
+O.Rtarget      = (p0.Tjmax - S.opt.marginK - p0.Tin)/q;      % R_eff that gives T_j = T_j,max - margin
+fprintf('\n=== Optimization checks ===\n');
+
+% 0) The search/front/pick code, restricted to the v2 sweep, must reproduce BestG
+checkRestrictedOptimizer(S, p0, rows, BestG);
+
+% 1) Exhaustive search per architecture x material
+archs = ["TSC", "BSC"];
+O.D = cell(numel(archs), height(mats));
+for a = 1:numel(archs)
+    for m = 1:height(mats)
+        p = applyArch(p0, archs(a), "none");     % the cold-plate part does not depend on the board
+        p.kcp = mats.k(m);
+        O.D{a, m} = designSearch(p, S.opt.grid.N, S.opt.grid.w, S.opt.grid.H, lim, lim.tb);
+    end
+end
+fprintf('  search: %d grid combinations; designs inside the limits per material: TSC %d, BSC %d\n', ...
+    numel(S.opt.grid.N)*numel(S.opt.grid.w)*numel(S.opt.grid.H), numel(O.D{1, 1}.N), numel(O.D{2, 1}.N));
+
+% 2) Fronts for the primary configuration (TSC, per-device clamping, best admissible TIM)
+iP = find(cfgs.short == "TSC clamped");
+[up, kB] = upstreamResistance(p0, cfgs, rows, iP);
+O.up = up;  O.Rup = up.Rjc + up.Rpcb + up.Rtim;  O.tim = rows.short(kB);
+O.front = cell(height(mats), 2);
+for m = 1:height(mats)
+    D = O.D{1, m};
+    for v = 1:2
+        mask = true(size(D.dP));
+        if v == 2, mask = ~(D.regimeCode == 1 & D.Gz < S.opt.GzMin); end
+        f = paretoIndices(D.dP, D.Rrest, S.opt.dPmax, mask);
+        if ~(all(diff(D.dP(f)) >= 0) && all(diff(D.Rrest(f)) < 0))
+            error('coldPlateStudy:optimizer', 'Front %s / %s is not monotone.', mats.name(m), O.variants(v));
+        end
+        O.front{m, v} = f;
+    end
+end
+iT = paretoIndices(GT.dP(:), GT.Rrest(:), S.opt.dPmax, GT.feasible(:));
+[iN, iD] = ind2sub(size(GT.Rrest), iT);
+O.today = struct('N', S.Nch(iN)', 'Dh', S.Dh(iD)', 'dP', GT.dP(iT), 'Rrest', GT.Rrest(iT), ...
+    'Re', GT.Re(iT), 'Gz', GT.Gz(iT), 'regimeCode', GT.regimeCode(iT));
+
+% 3) Picks, refinement and checks
+cells = {};
+for m = 1:height(mats)
+    pT = applyArch(p0, "TSC", "none");  pT.kcp = mats.k(m);
+    D = O.D{1, m};
+    for v = 1:2
+        P = frontPicks(D, O.front{m, v}, O.Rup, q, p0, S, O.marginLabel);
+        for k = 1:numel(P)
+            i = P(k).i;
+            d = struct('N', D.N(i), 'w', D.w(i), 'H', D.H(i), 'tb', D.tb(i), 'Rrest', D.Rrest(i), 'dP', D.dP(i));
+            refined = false;
+            if v == 1                                    % refine the nominal picks only
+                [d, refined] = refinePick(pT, d, P(k), O.Rup, O.Rtarget, lim, S.opt.useFmincon);
+            end
+            info = struct('material', mats.name(m), 'variant', O.variants(v), 'pick', P(k).label, 'refined', refined);
+            rec = designRecord(pT, d, up, q, info);
+            rec.active = activeConstraints(d, rec, lim, P(k), O.Rtarget, pT.Wcp);
+            checkPick(pT, d, rec, P(k), lim, O.Rtarget, S, v);
+            cells{end+1} = rec;                          %#ok<AGROW>
+        end
+    end
+end
+O.picks = struct2table([cells{:}]');
+fprintf(['  PASS: %d picks re-evaluated by coldPlateModel, inside every limit and budget, ' ...
+    'base thickness optimal (dense scan)\n'], height(O.picks));
+
+% 4) Front table (optimized fronts and the v2-sweep front)
+O.frontTable = frontTable(O, p0);
+
+% 5) Best achievable design per configuration and material (grid search)
+O.allConfigs = allConfigurations(O, S, p0, cfgs, rows, archs);
+
+% 6) Showcase designs and their system curves
+[O.showcase, O.sysCurves] = showcaseDesigns(O, S, p0, BestG, up);
+end
+
+function [up, kB] = upstreamResistance(p0, cfgs, rows, i)
+% R_jc, R_PCB and the best admissible R_TIM of configuration i (series terms that do not depend on the channels).
+p  = applyArch(p0, cfgs.arch(i), cfgs.board(i));
+pc = pcbResistance(p.board, p.pcb);
+kB = bestAdmissibleRow(rows, cfgs.compliantOnly(i));
+up = struct('Rjc', p.Rjc, 'Rpcb', pc.R, 'Rtim', rows.Rpp(kB)/timArea(p));
+end
+
+function D = designSearch(p, Ns, ws, Hs, lim, tbSpec)
+% Evaluate every (N_ch, w, H) grid design that meets the limits.
+% tbSpec = [min max]: optimal base thickness per design; scalar: fixed base thickness.
+F = ["N","w","H","tb","Dh","tw","Rrest","R1D","Rsp","Rconv","Rcal","dP","VdP","Re","Gz","u","etaF","heff","regimeCode"];
+nMax = numel(Ns)*numel(ws)*numel(Hs);
+for f = F, D.(f) = NaN(nMax, 1); end
+fixedTb = isscalar(tbSpec);
+if fixedTb, p.tb = tbSpec; end
+n = 0;
+for N = Ns(:)'
+    for w = ws(:)'
+        if w < lim.wMin - 1e-12 || p.Wcp/N - w < lim.twMin - 1e-12, continue; end   % same wall test as channelGeometry
+        for H = Hs(:)'
+            if H < lim.Hmin - 1e-12 || H > lim.Hmax + 1e-12 || H/w > lim.ARmax*(1 + 1e-12), continue; end
+            p.Nch = N;  p.w = w;  p.H = H;
+            r = coldPlateModel(p);
+            if ~r.feasible, continue; end
+            if fixedTb
+                tb = tbSpec;  R1D = r.R1D;  Rsp = r.Rsp;
+            else
+                [tb, R1D, Rsp] = optimalBase(p, r, tbSpec);
+            end
+            n = n + 1;
+            D.N(n) = N;  D.w(n) = w;  D.H(n) = H;  D.tb(n) = tb;  D.Dh(n) = r.Dh;  D.tw(n) = r.tw;
+            D.R1D(n) = R1D;  D.Rsp(n) = Rsp;  D.Rconv(n) = r.Rconv;  D.Rcal(n) = r.Rcal;
+            D.Rrest(n) = R1D + Rsp + r.Rconv + r.Rcal;
+            D.dP(n) = r.dP;  D.VdP(n) = r.VdP;  D.Re(n) = r.Re;  D.Gz(n) = r.Gz;  D.u(n) = r.u;
+            D.etaF(n) = r.etaF;  D.heff(n) = r.heff;  D.regimeCode(n) = r.regimeCode;
+        end
+    end
+end
+for f = F, D.(f) = D.(f)(1:n); end
+D.arch = p.arch;  D.kcp = p.kcp;
+end
+
+function [tb, R1D, Rsp] = optimalBase(p, r, tbRange)
+% Base thickness that minimizes R_1D + R_sp for this geometry (h_eff does not depend on t_b).
+r1 = sqrt(r.Asrc/pi);  r2 = sqrt(r.Ap/pi);
+f  = @(t) t/(p.kcp*r.Ap) + leeRsp(r.heff, p.kcp, r1, r2, t);
+tb = fminbnd(f, tbRange(1), tbRange(2), optimset('TolX', 1e-8));
+R1D = tb/(p.kcp*r.Ap);
+Rsp = leeRsp(r.heff, p.kcp, r1, r2, tb);
+end
+
+function R = leeRsp(h, k, r1, r2, t)
+sp = spreadingLee(h, k, r1, r2, t);
+R  = sp.Rsp;
+end
+
+function idx = paretoIndices(dP, R, dPmax, mask)
+% Non-dominated designs in (dP, R): sorted by dP, each with a lower R than every cheaper design.
+cand = find(mask(:) & dP(:) <= dPmax);
+[~, o] = sortrows([dP(cand), R(cand)]);
+cand = cand(o);
+keep = false(size(cand));  best = Inf;
+for i = 1:numel(cand)
+    if R(cand(i)) < best - 1e-12, keep(i) = true;  best = R(cand(i)); end
+end
+idx = cand(keep);
+end
+
+function P = frontPicks(D, idx, Rup, q, p0, S, marginLabel)
+% Picks on one front: the best design within each dP budget, the lowest-dP
+% design with the safety margin, and the best design within the dP cap.
+P = struct('label', {}, 'kind', {}, 'budget', {}, 'i', {});
+if isempty(idx), return; end
+for b = S.dPbudgets
+    k = find(D.dP(idx) <= b, 1, 'last');
+    if ~isempty(k)
+        P(end+1) = struct('label', sprintf("best, dP <= %g kPa", b/1e3), 'kind', "budget", 'budget', b, 'i', idx(k)); %#ok<AGROW>
+    end
+end
+Tj = p0.Tin + q*(Rup + D.Rrest(idx));
+k = find(Tj <= p0.Tjmax - S.opt.marginK, 1, 'first');
+if ~isempty(k)
+    P(end+1) = struct('label', marginLabel, 'kind', "margin", 'budget', NaN, 'i', idx(k));
+end
+P(end+1) = struct('label', sprintf("max margin, dP <= %g kPa", S.opt.dPmax/1e3), 'kind', "budget", ...
+    'budget', S.opt.dPmax, 'i', idx(end));
+end
+
+function [d, refined] = refinePick(p, d0, pick, Rup, Rtarget, lim, useFmincon)
+% Polish a grid pick in continuous (w, H) at N*-1, N*, N*+1. The base thickness
+% stays optimal inside every evaluation. A result is kept only if it is
+% feasible and better than the grid pick.
+d = d0;  refined = false;
+for N = d0.N + (-1:1)
+    ubw = p.Wcp/N - lim.twMin;                       % widest channel that leaves the minimum wall
+    if N < 2 || ubw < lim.wMin, continue; end
+    lb = [lim.wMin, lim.Hmin]*1e3;  ub = [ubw, lim.Hmax]*1e3;   % design vector x = [w H] in mm
+    x0 = min(max([d0.w, d0.H]*1e3, lb), ub);
+    ev = @(x) evalDesign(p, N, x(1)*1e-3, x(2)*1e-3, lim.tb);
+    if pick.kind == "margin"                         % lowest dP that keeps T_j <= T_j,max - margin
+        obj = @(x) fieldOf(ev(x), 'dP')/1e3;
+        con = @(x) [x(2)/x(1) - lim.ARmax; (Rup + fieldOf(ev(x), 'Rrest'))/Rtarget - 1];
+    else                                             % lowest R_eff within the dP budget
+        obj = @(x) fieldOf(ev(x), 'Rrest');
+        con = @(x) [x(2)/x(1) - lim.ARmax; fieldOf(ev(x), 'dP')/pick.budget - 1];
+    end
+    if useFmincon
+        x = solveFmincon(obj, con, x0, lb, ub);
+    else
+        x = solveFminsearch(obj, con, x0, lb, ub);
+    end
+    x = pullBackToFeasible(x, x0, con);
+    if any(con(x) > 1e-10), continue; end            % no feasible result at this N
+    e = ev(x);
+    if pick.kind == "margin", better = e.dP < d.dP; else, better = e.Rrest < d.Rrest; end
+    if better
+        d = struct('N', N, 'w', x(1)*1e-3, 'H', x(2)*1e-3, 'tb', e.tb, 'Rrest', e.Rrest, 'dP', e.dP);
+        refined = true;
+    end
+end
+end
+
+function e = evalDesign(p, N, w, H, tbRange)
+% Cold-plate resistance at the optimal base thickness, and dP, for one geometry.
+p.Nch = N;  p.w = w;  p.H = H;
+r = coldPlateModel(p);
+if ~r.feasible
+    e = struct('Rrest', 1e3, 'dP', 1e9, 'tb', NaN);
+    return
+end
+[tb, R1D, Rsp] = optimalBase(p, r, tbRange);
+e = struct('Rrest', R1D + Rsp + r.Rconv + r.Rcal, 'dP', r.dP, 'tb', tb);
+end
+
+function v = fieldOf(s, f)
+v = s.(f);
+end
+
+function x = solveFmincon(obj, con, x0, lb, ub)
+ws = warning('off', 'all');  restore = onCleanup(@() warning(ws));   %#ok<NASGU>
+opts = optimoptions('fmincon', 'Algorithm', 'sqp', 'Display', 'off', 'MaxFunctionEvaluations', 3000, ...
+    'MaxIterations', 400, 'StepTolerance', 1e-12, 'ConstraintTolerance', 1e-10, 'OptimalityTolerance', 1e-10);
+x = fmincon(obj, x0, [], [], [], [], lb, ub, @(x) deal(con(x), []), opts);
+end
+
+function x = solveFminsearch(obj, con, x0, lb, ub)
+% Base-MATLAB fallback: bounds through an arctan map, constraints through a steep penalty.
+ws = warning('off', 'all');  restore = onCleanup(@() warning(ws));   %#ok<NASGU>
+tr  = @(z) lb + (ub - lb).*(0.5 + atan(z)/pi);
+itr = @(x) tan(pi*((x - lb)./(ub - lb) - 0.5));
+f   = @(z) obj(tr(z)) + 1e6*sum(max(0, con(tr(z))).^2);
+z0  = itr(min(max(x0, lb + 1e-6*(ub - lb)), ub - 1e-6*(ub - lb)));
+z   = fminsearch(f, z0, optimset('TolX', 1e-10, 'TolFun', 1e-12, 'MaxFunEvals', 6000, 'MaxIter', 6000, 'Display', 'off'));
+x   = tr(z);
+end
+
+function x = pullBackToFeasible(x, x0, con)
+% If x violates a constraint and the start x0 is feasible, step back toward x0 until feasible.
+if all(con(x) <= 0) || any(con(x0) > 0), return; end
+lo = 0;  hi = 1;
+for k = 1:50
+    mid = (lo + hi)/2;
+    if all(con(x0 + mid*(x - x0)) <= 0), lo = mid; else, hi = mid; end
+end
+x = x0 + lo*(x - x0);
+end
+
+function rec = designRecord(p, d, up, q, info)
+% Full coldPlateModel evaluation of one design (d: N, w, H, tb) as a table row.
+p.Nch = d.N;  p.w = d.w;  p.H = d.H;  p.tb = d.tb;
+r = coldPlateModel(p);
+if ~r.feasible, error('coldPlateStudy:optimizer', 'A selected design is infeasible.'); end
+rec = info;
+rec.N_ch = d.N;  rec.w_mm = d.w*1e3;  rec.H_mm = d.H*1e3;  rec.tb_mm = d.tb*1e3;
+rec.Dh_mm = r.Dh*1e3;  rec.tw_mm = r.tw*1e3;  rec.depth_over_width = d.H/d.w;  rec.k_plate = p.kcp;
+rec.Vdot_Lmin = p.Vdot*60000;  rec.Re = r.Re;  rec.regime = regimeName(r.regimeCode);  rec.Gz = r.Gz;
+rec.u_m_s = r.u;  rec.eta_f = r.etaF;  rec.h_eff = r.heff;  rec.dP_kPa = r.dP/1e3;  rec.VdP_W = r.VdP;
+rec.Rjc = up.Rjc;  rec.Rpcb = up.Rpcb;  rec.Rtim = up.Rtim;
+rec.R1D = r.R1D;  rec.Rsp = r.Rsp;  rec.Rconv = r.Rconv;  rec.Rcal = r.Rcal;
+rec.Reff = up.Rjc + up.Rpcb + up.Rtim + r.Rrest;
+rec.Tj_C = p.Tin + q*rec.Reff;  rec.margin_K = p.Tjmax - rec.Tj_C;  rec.qmax_W = (p.Tjmax - p.Tin)/rec.Reff;
+rec.flag_lowGz = r.flagLowGz;  rec.flag_highU = r.flagHighU;
+end
+
+function s = activeConstraints(d, rec, lim, pick, Rtarget, Wcp)
+% Limits the design sits on (within 0.1 %).
+a = strings(0);  rt = 1e-3;
+if Wcp/d.N - d.w <= lim.twMin*(1 + rt), a(end+1) = "wall"; end
+if d.w <= lim.wMin*(1 + rt), a(end+1) = "width"; end
+if d.H >= lim.Hmax*(1 - rt), a(end+1) = "depth"; end
+if d.H/d.w >= lim.ARmax*(1 - rt), a(end+1) = "depth/width"; end
+if d.tb <= lim.tb(1)*(1 + rt) || d.tb >= lim.tb(2)*(1 - rt), a(end+1) = "base"; end
+if pick.kind == "margin"
+    if rec.Reff >= Rtarget*(1 - rt), a(end+1) = "T_j target"; end
+elseif rec.dP_kPa*1e3 >= pick.budget*(1 - rt)
+    a(end+1) = "dP";
+end
+if isempty(a), s = "-"; else, s = strjoin(a, ", "); end
+end
+
+function checkPick(p, d, rec, pick, lim, Rtarget, S, v)
+% A pick must reproduce its search value, meet every limit and budget, and
+% have the optimal base thickness.
+ok = abs(rec.Reff - rec.Rjc - rec.Rpcb - rec.Rtim - d.Rrest) <= 1e-9*d.Rrest;
+ok = ok && p.Wcp/d.N - d.w >= lim.twMin - 1e-12 && d.w >= lim.wMin - 1e-12 && d.H >= lim.Hmin - 1e-12 ...
+        && d.H <= lim.Hmax + 1e-12 && d.H/d.w <= lim.ARmax*(1 + 1e-9) ...
+        && d.tb >= lim.tb(1) - 1e-12 && d.tb <= lim.tb(2) + 1e-12;
+if pick.kind == "margin"
+    ok = ok && rec.Reff <= Rtarget*(1 + 1e-9);
+else
+    ok = ok && rec.dP_kPa*1e3 <= pick.budget*(1 + 1e-9);
+end
+if v == 2 && rec.regime == "laminar", ok = ok && rec.Gz >= S.opt.GzMin; end
+p.Nch = d.N;  p.w = d.w;  p.H = d.H;  p.tb = d.tb;
+r = coldPlateModel(p);
+r1 = sqrt(r.Asrc/pi);  r2 = sqrt(r.Ap/pi);
+Rscan = arrayfun(@(t) t/(p.kcp*r.Ap) + leeRsp(r.heff, p.kcp, r1, r2, t), linspace(lim.tb(1), lim.tb(2), 2001));
+ok = ok && r.R1D + r.Rsp <= min(Rscan) + 1e-7;
+if ~ok
+    error('coldPlateStudy:optimizer', 'Pick "%s" (%s, %s) failed its checks.', pick.label, rec.material, rec.variant);
+end
+end
+
+function checkRestrictedOptimizer(S, p0, rows, BestG)
+% The search, front and pick code, run on the v2 sweep (same grid, depth 5 mm,
+% base 3 mm, Al, walls >= 0.5 mm only), must reproduce best_geometry for TSC clamped.
+p = applyArch(p0, "TSC", "none");
+lim = struct('twMin', p0.twMin, 'wMin', 0, 'Hmin', 0, 'Hmax', Inf, 'ARmax', Inf);
+D = designSearch(p, S.Nch, widthFromDh(S.Dh, p0.H), p0.H, lim, p0.tb);
+kB = bestAdmissibleRow(rows, false);
+Rup = p.Rjc + rows.Rpp(kB)/timArea(p);
+idx = paretoIndices(D.dP, D.Rrest, Inf, true(size(D.dP)));
+ref = BestG(BestG.config == "TSC clamped" & startsWith(BestG.design, "best"), :);
+ok = height(ref) > 0;
+for k = 1:height(ref)
+    b = sscanf(char(ref.design(k)), 'best, dP <= %f kPa')*1e3;
+    j = idx(find(D.dP(idx) <= b, 1, 'last'));
+    ok = ok && abs(Rup + D.Rrest(j) - ref.Reff(k)) <= 1e-9*ref.Reff(k) && D.N(j) == ref.N_ch(k) ...
+            && abs(D.Dh(j)*1e3 - ref.Dh_mm(k)) <= 1e-9*ref.Dh_mm(k);
+end
+if ~ok
+    error('coldPlateStudy:optimizer', 'The restricted optimizer does not reproduce best_geometry (TSC clamped).');
+end
+fprintf('  PASS: restricted optimizer reproduces the v2 best-geometry table (%d budgets)\n', height(ref));
+end
+
+function T = frontTable(O, p0)
+% Every front point: optimized Al/Cu (nominal and validity) and the v2-sweep front.
+vars = {'material', 'variant', 'N_ch', 'w_mm', 'H_mm', 'tb_mm', 'Dh_mm', 'depth_over_width', 'Re', ...
+        'regime', 'Gz', 'dP_kPa', 'VdP_W', 'Reff', 'Tj_C'};
+cells = {};
+for m = 1:height(O.mats)
+    D = O.D{1, m};
+    for v = 1:2
+        f = O.front{m, v};  n = numel(f);
+        cells{end+1} = table(repmat(O.mats.name(m), n, 1), repmat(O.variants(v), n, 1), D.N(f), D.w(f)*1e3, ...
+            D.H(f)*1e3, D.tb(f)*1e3, D.Dh(f)*1e3, D.H(f)./D.w(f), D.Re(f), regimeName(D.regimeCode(f)), D.Gz(f), ...
+            D.dP(f)/1e3, D.VdP(f), O.Rup + D.Rrest(f), p0.Tin + O.q*(O.Rup + D.Rrest(f)), 'VariableNames', vars); %#ok<AGROW>
+    end
+end
+t = O.today;  n = numel(t.N);  w = widthFromDh(t.Dh, p0.H);
+cells{end+1} = table(repmat(O.mats.name(1), n, 1), repmat(O.todayVariant, n, 1), t.N, w*1e3, ...
+    repmat(p0.H*1e3, n, 1), repmat(p0.tb*1e3, n, 1), t.Dh*1e3, p0.H./w, t.Re, regimeName(t.regimeCode), t.Gz, ...
+    t.dP/1e3, p0.Vdot*t.dP, O.Rup + t.Rrest, p0.Tin + O.q*(O.Rup + t.Rrest), 'VariableNames', vars);
+T = vertcat(cells{:});
+end
+
+function T = allConfigurations(O, S, p0, cfgs, rows, archs)
+% Best achievable design (grid search, dP <= cap) for every configuration and plate material.
+cells = {};
+Rlim = (p0.Tjmax - p0.Tin)/O.q;
+for i = 1:height(cfgs)
+    [up, kB] = upstreamResistance(p0, cfgs, rows, i);
+    Rup = up.Rjc + up.Rpcb + up.Rtim;
+    a = find(archs == cfgs.arch(i));
+    for m = 1:height(O.mats)
+        D = O.D{a, m};
+        Rr = D.Rrest;  Rr(D.dP > S.opt.dPmax) = Inf;
+        [~, j] = min(Rr);
+        p = applyArch(p0, cfgs.arch(i), cfgs.board(i));  p.kcp = O.mats.k(m);
+        d = struct('N', D.N(j), 'w', D.w(j), 'H', D.H(j), 'tb', D.tb(j));
+        info = struct('config', cfgs.short(i), 'TIM', rows.short(kB), 'material', O.mats.name(m));
+        rec = designRecord(p, d, up, O.q, info);
+        rec.meets_Tjmax = rec.Tj_C <= p0.Tjmax;
+        ok = D.dP <= S.opt.dPmax & Rup + D.Rrest <= Rlim;
+        if any(ok), rec.min_dP_to_meet_kPa = min(D.dP(ok))/1e3; else, rec.min_dP_to_meet_kPa = NaN; end
+        cells{end+1} = rec;                                                         %#ok<AGROW>
+    end
+end
+T = struct2table([cells{:}]');
+end
+
+function [T, Curves] = showcaseDesigns(O, S, p0, BestG, up)
+% The designs carried forward: the baseline, the v2-sweep best at 5 kPa, and
+% the optimized Al/Cu margin picks and 5 kPa picks. Each is evaluated at
+% 10 L/min, plus system curves over S.opt.VdotCurve.
+b5 = BestG(BestG.config == "TSC clamped" & BestG.design == "best, dP <= 5 kPa", :);
+list = { ...
+    "Baseline (.tex)",         1, struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb)
+    "v2 sweep, best <= 5 kPa", 1, struct('N', b5.N_ch, 'w', b5.w_mm*1e-3, 'H', p0.H, 'tb', p0.tb)};
+for m = 1:height(O.mats)
+    for lbl = [O.marginLabel, "best, dP <= 5 kPa"]
+        r = O.picks(O.picks.material == O.mats.name(m) & O.picks.variant == O.variants(1) & O.picks.pick == lbl, :);
+        if isempty(r), continue; end
+        if lbl == O.marginLabel, nm = O.mats.short(m) + ": " + lbl; else, nm = O.mats.short(m) + ": best <= 5 kPa"; end
+        list(end+1, :) = {nm, m, struct('N', r.N_ch, 'w', r.w_mm*1e-3, 'H', r.H_mm*1e-3, 'tb', r.tb_mm*1e-3)}; %#ok<AGROW>
+    end
+end
+recs = {};  crv = {};
+for k = 1:size(list, 1)
+    m = list{k, 2};
+    p = applyArch(p0, "TSC", "none");  p.kcp = O.mats.k(m);
+    info = struct('design', list{k, 1}, 'material', O.mats.name(m), 'mat', O.mats.short(m));
+    recs{end+1} = designRecord(p, list{k, 3}, up, O.q, info);                     %#ok<AGROW>
+    for V = S.opt.VdotCurve
+        p.Vdot = V;
+        crv{end+1} = designRecord(p, list{k, 3}, up, O.q, info);                  %#ok<AGROW>
+    end
+end
+T = struct2table([recs{:}]');
+Curves = struct2table([crv{:}]');
+end
+
+function printOptimization(O, S, p0)
+L = O.lim;
+if O.useFmincon, solver = "fmincon (sqp)"; else, solver = "fminsearch (penalty)"; end
+fprintf('\n=== Optimization at the %s load (%.2f W per device): TSC, per-device clamping, %s ===\n', O.op, O.q, O.tim);
+fprintf('  Fixed: %g L/min, T_in = %g C; R_jc + R_TIM = %.3f K/W. Margin pick: T_j <= %g C. Refinement: %s.\n', ...
+    p0.Vdot*60000, p0.Tin, O.Rup, p0.Tjmax - S.opt.marginK, solver);
+fprintf('  Limits [A]: walls >= %.2g mm, width >= %.2g mm, depth %.3g-%.3g mm, depth/width <= %g, base %.3g-%.3g mm\n', ...
+    L.twMin*1e3, L.wMin*1e3, L.Hmin*1e3, L.Hmax*1e3, L.ARmax, L.tb(1)*1e3, L.tb(2)*1e3);
+fprintf('  %-10s %-9s %-24s %4s %6s %5s %5s %5s %7s %6s %8s %5s %5s  %-26s %s\n', 'material', 'variant', 'pick', ...
+    'N', 'w mm', 'H mm', 'tb mm', 'H/w', 'dP kPa', 'T_j C', 'margin K', 'Re', 'Gz', 'active limits', 'refined');
+P = O.picks;
+for i = 1:height(P)
+    fprintf('  %-10s %-9s %-24s %4d %6.2f %5.2f %5.2f %5.1f %7.2f %6.1f %8.1f %5.0f %5.0f  %-26s %s\n', P.material(i), ...
+        P.variant(i), P.pick(i), P.N_ch(i), P.w_mm(i), P.H_mm(i), P.tb_mm(i), P.depth_over_width(i), P.dP_kPa(i), ...
+        P.Tj_C(i), P.margin_K(i), P.Re(i), P.Gz(i), P.active(i), string(P.refined(i)));
+end
+fprintf('\n=== Best achievable per configuration (grid search, dP <= %g kPa) at the %s load ===\n', S.opt.dPmax/1e3, O.op);
+A = O.allConfigs;
+fprintf('  %-16s %-21s %-10s %7s %8s %8s  %s\n', 'configuration', 'TIM', 'material', 'R_eff', 'q_max W', 'T_j C', ...
+    'meets T_j,max');
+for i = 1:height(A)
+    fprintf('  %-16s %-21s %-10s %7.3f %8.1f %8.1f  %s\n', A.config(i), A.TIM(i), A.material(i), A.Reff(i), ...
+        A.qmax_W(i), A.Tj_C(i), yesNo(A.meets_Tjmax(i)));
+end
+end
+
+function s = yesNo(tf)
+if tf, s = "yes"; else, s = "no"; end
+end
+
+function fig = plotParetoFronts(O, S, p0, C)
+% Figure 7: lowest T_j vs. dP at the optimization load: v2 sweep vs. optimized Al and Cu.
+F = O.frontTable;
+fig = figure('Color', C.surface, 'Position', [60 60 1150 660]);
+ax = axes(fig);  styleAxes(ax, C);  hold(ax, 'on');
+ax.YGrid = 'on';  ax.XGrid = 'on';  ax.XMinorGrid = 'off';  ax.XMinorTick = 'off';
+h = gobjects(0);  lab = strings(0);
+t = F(F.variant == O.todayVariant, :);
+h(end+1) = plot(ax, t.dP_kPa, t.Tj_C, '-', 'Color', C.ink2, 'LineWidth', 2);
+lab(end+1) = "v2 sweep space: depth 5 mm, base 3 mm, Al";
+for m = 1:height(O.mats)
+    for v = 1:2
+        t = F(F.material == O.mats.name(m) & F.variant == O.variants(v), :);
+        if v == 1
+            ls = '-';   nm = "optimized, " + O.mats.name(m);
+        else
+            ls = '--';  nm = "optimized, " + O.mats.name(m) + ", Leveque-valid designs only (Gz \geq " + S.opt.GzMin + ")";
+        end
+        h(end+1) = plot(ax, t.dP_kPa, t.Tj_C, ls, 'Color', C.cat(m, :), 'LineWidth', 2);   %#ok<AGROW>
+        lab(end+1) = nm;                                                                 %#ok<AGROW>
+    end
+end
+yline(ax, p0.Tjmax, '--', sprintf('T_{j,max} = %g \\circC', p0.Tjmax), 'Color', C.ink1, 'LineWidth', 1, ...
+    'LabelHorizontalAlignment', 'left', 'FontSize', 9);
+yline(ax, p0.Tin + O.Rtarget*O.q, ':', sprintf('%g K margin', S.opt.marginK), 'Color', C.ink1, 'LineWidth', 1, ...
+    'LabelHorizontalAlignment', 'left', 'FontSize', 9);
+for m = 1:height(O.mats)
+    P = O.picks(O.picks.material == O.mats.name(m) & O.picks.variant == O.variants(1), :);
+    col = C.cat(m, :);
+    plot(ax, P.dP_kPa, P.Tj_C, 'o', 'MarkerSize', 7, 'MarkerFaceColor', col, 'MarkerEdgeColor', C.surface, 'LineWidth', 1.5);
+    k = find(P.pick == O.marginLabel, 1);
+    if ~isempty(k)
+        xk = P.dP_kPa(k);  yk = P.Tj_C(k);
+        xt = xk*1.7;  yt = yk - 1.5 - 4.5*(m == 1);  % label in the empty band below the fronts, with a leader line
+        plot(ax, [xk, xt], [yk, yt + 0.3], '-', 'Color', C.ink2, 'LineWidth', 0.75);
+        plot(ax, xk, yk, 'd', 'MarkerSize', 10, 'MarkerFaceColor', col, 'MarkerEdgeColor', C.ink1, 'LineWidth', 1);
+        text(ax, xt, yt, sprintf('%s margin pick: %.2f kPa\n%d channels, %.2f x %.1f mm, base %.1f mm', ...
+            O.mats.short(m), xk, P.N_ch(k), P.w_mm(k), P.H_mm(k), P.tb_mm(k)), 'Color', C.ink1, 'FontSize', 8, ...
+            'VerticalAlignment', 'top', 'BackgroundColor', C.surface, 'Margin', 1);
+    end
+end
+b = O.showcase(O.showcase.design == "Baseline (.tex)", :);
+plot(ax, b.dP_kPa, b.Tj_C, 'o', 'MarkerSize', 9, 'MarkerFaceColor', C.ink1, 'MarkerEdgeColor', C.surface, 'LineWidth', 1.5);
+text(ax, b.dP_kPa*1.12, b.Tj_C + 0.8, 'baseline', 'Color', C.ink1, 'FontSize', 9);
+set(ax, 'XScale', 'log', 'XLim', [0.1 S.opt.dPmax/1e3], 'XTick', [0.1 0.2 0.5 1 2 5 10 20 50], ...
+    'YLim', [5*floor(min(F.Tj_C)/5) - 5, 195]);
+ax.XAxis.TickLabelFormat = '%g';
+xlabel(ax, sprintf('Cold plate pressure drop at %g L/min  [kPa]   (ideal pumping power = %.3f W per kPa)', ...
+    p0.Vdot*60000, p0.Vdot*1e3), 'Color', C.ink2);
+ylabel(ax, sprintf('T_j at %.1f W per device (%s)  [\\circC]', O.q, O.op), 'Color', C.ink2);
+lg = legend(h, lab, 'Location', 'northeast', 'Box', 'off');  lg.TextColor = C.ink2;  lg.FontSize = 9;
+title(ax, sprintf('Optimized cold plates at the %s load: TSC, per-device clamping, %s', O.op, O.tim), 'Color', C.ink1);
+L = O.lim;
+subtitle(ax, {'Lowest T_j at each pressure drop. Free: channel count, width, depth and base thickness.', ...
+    sprintf('Limits [A]: walls \\geq %.1f mm, widths \\geq %.1f mm, depth \\leq %g mm, depth/width \\leq %g, base %g-%g mm.', ...
+    L.twMin*1e3, L.wMin*1e3, L.Hmax*1e3, L.ARmax, L.tb(1)*1e3, L.tb(2)*1e3), ...
+    'Dots: best design within 2, 5, 10, 20 and 50 kPa. Diamonds: lowest-\DeltaP design that keeps the margin.'}, ...
+    'Color', C.ink2);
+end
+
+function fig = plotFrontVariables(O, C)
+% Figure 8: how the optimal design changes along the (nominal) fronts.
+F = O.frontTable;
+vars  = {'N_ch', 'w_mm', 'H_mm', 'depth_over_width', 'tb_mm', 'Re'};
+names = ["Number of channels N_{ch}", "Channel width w  [mm]", "Channel depth H  [mm]", "Depth / width", ...
+         "Base thickness t_b  [mm]", "Reynolds number"];
+L = O.lim;
+fig = figure('Color', C.surface, 'Position', [60 60 1250 720]);
+tl = tiledlayout(fig, 2, 3, 'TileSpacing', 'compact', 'Padding', 'compact');
+h = gobjects(height(O.mats), 1);
+for k = 1:numel(vars)
+    ax = nexttile(tl);  styleAxes(ax, C);  hold(ax, 'on');  ax.YGrid = 'on';  ax.XMinorTick = 'off';
+    for m = 1:height(O.mats)
+        t = F(F.material == O.mats.name(m) & F.variant == O.variants(1) & F.dP_kPa >= 0.1, :);
+        h(m) = plot(ax, t.dP_kPa, t.(vars{k}), '-o', 'Color', C.cat(m, :), 'LineWidth', 1.25, 'MarkerSize', 3, ...
+            'MarkerFaceColor', C.cat(m, :), 'MarkerEdgeColor', C.cat(m, :));
+    end
+    switch vars{k}
+        case 'w_mm',             yline(ax, L.wMin*1e3, '--', 'min width', 'Color', C.ink2, 'FontSize', 8);
+        case 'H_mm',             yline(ax, L.Hmax*1e3, '--', 'max depth', 'Color', C.ink2, 'FontSize', 8);
+        case 'depth_over_width', yline(ax, L.ARmax, '--', 'max depth/width', 'Color', C.ink2, 'FontSize', 8);
+        case 'tb_mm',            yline(ax, L.tb*1e3, '--', {'min base', 'max base'}, 'Color', C.ink2, 'FontSize', 8);
+        case 'Re',               yline(ax, [2300 4000], ':', {'Re 2300', 'Re 4000'}, 'Color', C.ink2, 'FontSize', 8);
+    end
+    set(ax, 'XScale', 'log', 'XLim', [0.1 50], 'XTick', [0.1 0.5 2 10 50]);
+    ax.XAxis.TickLabelFormat = '%g';
+    ylabel(ax, names(k), 'Color', C.ink2);
+end
+lg = legend(h, "optimized, " + O.mats.name, 'Orientation', 'horizontal', 'Box', 'off');
+lg.Layout.Tile = 'north';  lg.TextColor = C.ink2;
+xlabel(tl, 'Cold plate pressure drop at 10 L/min  [kPa]', 'Color', C.ink2);
+title(tl, sprintf('Optimal design variables along the Pareto front (%s load, TSC, per-device clamping)', O.op), ...
+    'Color', C.ink1, 'FontWeight', 'bold');
+end
+
+function fig = plotOptimizedBreakdown(O, p0, C)
+% Figure 9: resistance breakdown of the showcase designs at 10 L/min.
+T = O.showcase;
+layers = {'Rjc', 'Rtim', 'R1D', 'Rsp', 'Rconv', 'Rcal'};
+slots  = [1 3 4 5 6 7];                     % same layer colors as Figure 1 (slot 2 = R_PCB, zero for TSC)
+names  = ["R_{jc} package", "R_{TIM}", "R_{1D} base", "R_{sp} spreading", "R_{conv} channels", "R_{cal} coolant rise"];
+Y = T{:, layers};  tot = sum(Y, 2);  x = (1:height(T))';
+fig = figure('Color', C.surface, 'Position', [60 60 1300 680]);
+ax = axes(fig);  styleAxes(ax, C);  hold(ax, 'on');  ax.YGrid = 'on';
+b = bar(ax, x, Y, 0.45, 'stacked', 'EdgeColor', C.surface, 'LineWidth', 1);
+for j = 1:numel(layers), b(j).FaceColor = C.cat(slots(j), :); end
+xl = [0.4, x(end) + 1.6];                      % plain lines (yline always draws on top of text)
+Rmax = (p0.Tjmax - p0.Tin)/O.q;
+plot(ax, xl, Rmax*[1 1], '--', 'Color', C.ink1, 'LineWidth', 1);
+text(ax, xl(2) - 0.05, Rmax, sprintf('T_{j,max} at %.1f W', O.q), 'HorizontalAlignment', 'right', ...
+    'VerticalAlignment', 'bottom', 'Color', C.ink1, 'FontSize', 8);
+plot(ax, xl, O.Rtarget*[1 1], ':', 'Color', C.ink1, 'LineWidth', 1);
+text(ax, xl(2) - 0.05, O.Rtarget, sprintf('%g K margin', p0.Tjmax - p0.Tin - O.Rtarget*O.q), ...
+    'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', 'Color', C.ink1, 'FontSize', 8);
+for i = 1:numel(x)                             % drawn after the lines, so their background covers them
+    text(ax, x(i), tot(i) + 0.015, sprintf('%.3f K/W\n%.1f \\circC', tot(i), T.Tj_C(i)), 'HorizontalAlignment', ...
+        'center', 'VerticalAlignment', 'bottom', 'Color', C.ink2, 'FontSize', 9, 'BackgroundColor', C.surface, ...
+        'Margin', 1);
+end
+tick = T.design + "\newline" + compose("%d x %.2f x %.1f mm", T.N_ch, T.w_mm, T.H_mm) + "\newline" + ...
+    compose("base %.1f mm, ", T.tb_mm) + T.mat + "\newline" + compose("%.2f kPa", T.dP_kPa);
+set(ax, 'XTick', x, 'XTickLabel', tick, 'TickLabelInterpreter', 'tex', 'XLim', [0.4, x(end) + 1.6], ...
+    'YLim', [0, 1.2*max(tot)], 'XTickLabelRotation', 0, 'FontSize', 9);
+ylabel(ax, 'Thermal resistance, junction to coolant inlet  [K/W]', 'Color', C.ink2);
+lg = legend(flip(b), flip(names), 'Location', 'eastoutside', 'Box', 'off');
+lg.TextColor = C.ink2;  lg.FontSize = 9;
+title(ax, sprintf('Where the optimization gains come from (%s load, TSC, per-device clamping, %s)', O.op, O.tim), ...
+    'Color', C.ink1);
+subtitle(ax, 'Tick labels: channels x width x depth, base thickness, plate material, pressure drop at 10 L/min.', ...
+    'Color', C.ink2);
+end
+
+function fig = plotSystemCurves(O, p0, C)
+% Figure 10: cold-plate system curves (dP and T_j vs. flow) of the showcase designs.
+T = O.sysCurves;  d = unique(T.design, 'stable');
+fig = figure('Color', C.surface, 'Position', [60 60 1300 600]);
+tl = tiledlayout(fig, 1, 2, 'TileSpacing', 'compact', 'Padding', 'compact');
+ax1 = nexttile(tl);  styleAxes(ax1, C);  hold(ax1, 'on');  ax1.YGrid = 'on';  ax1.XGrid = 'on';
+ax2 = nexttile(tl);  styleAxes(ax2, C);  hold(ax2, 'on');  ax2.YGrid = 'on';  ax2.XGrid = 'on';
+h = gobjects(numel(d), 1);
+for i = 1:numel(d)
+    m = T.design == d(i);  col = C.cat(i, :);
+    plot(ax1, T.Vdot_Lmin(m), T.dP_kPa(m), '-', 'Color', col, 'LineWidth', 2);
+    h(i) = plot(ax2, T.Vdot_Lmin(m), T.Tj_C(m), '-', 'Color', col, 'LineWidth', 2);
+end
+for ax = [ax1, ax2]
+    xline(ax, p0.Vdot*60000, ':', sprintf('design flow %g L/min', p0.Vdot*60000), 'Color', C.ink2, 'FontSize', 8, ...
+        'LabelVerticalAlignment', 'top', 'LabelOrientation', 'horizontal');
+end
+yt = [0.01 0.02 0.05 0.1 0.2 0.5 1 2 5 10 20 50 100];
+yt = yt(yt >= 0.5*min(T.dP_kPa) & yt <= 2*max(T.dP_kPa));
+set(ax1, 'YScale', 'log', 'YMinorTick', 'off', 'YMinorGrid', 'off', 'YTick', yt, 'YTickLabel', compose('%g', yt));
+xlabel(ax1, 'Coolant flow  [L/min]', 'Color', C.ink2);
+ylabel(ax1, 'Cold plate pressure drop  [kPa]', 'Color', C.ink2);
+title(ax1, 'System curves (cold plate only)', 'Color', C.ink1, 'FontWeight', 'normal', 'FontSize', 10);
+yline(ax2, p0.Tjmax, '--', 'Color', C.ink1, 'LineWidth', 1);                 % labels sit in the panel title
+yline(ax2, p0.Tin + O.Rtarget*O.q, ':', 'Color', C.ink1, 'LineWidth', 1);
+ylim(ax2, [5*floor(min(T.Tj_C)/5) - 5, min(5*ceil(max(T.Tj_C)/5) + 5, 230)]);
+xlabel(ax2, 'Coolant flow  [L/min]', 'Color', C.ink2);
+ylabel(ax2, sprintf('T_j at %.1f W per device  [\\circC]', O.q), 'Color', C.ink2);
+title(ax2, sprintf('Junction temperature vs. flow (dashed: T_{j,max} = %g \\circC; dotted: %g K margin)', p0.Tjmax, ...
+    p0.Tjmax - p0.Tin - O.Rtarget*O.q), 'Color', C.ink1, 'FontWeight', 'normal', 'FontSize', 10);
+lg = legend(ax2, h, d, 'Box', 'off', 'Interpreter', 'none');
+lg.Layout.Tile = 'east';  lg.TextColor = C.ink2;  lg.FontSize = 9;
+title(tl, 'Selected designs vs. coolant flow: inputs for the pump-selection step', 'Color', C.ink1, 'FontWeight', 'bold');
+subtitle(tl, ['Pressure drop covers channels, entrance and minor losses only. The rest of the coolant loop adds ', ...
+    'its own curve before a pump curve is intersected.'], 'Color', C.ink2);
 end
