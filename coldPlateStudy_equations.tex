@@ -1,0 +1,522 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{circuitikz}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+% Vector glyphs instead of the bitmap TS1 font. Set at the very end of \begin{document}: hyperref
+% re-declares \textmu and \textdegree for PDF strings, which silently undoes an earlier \renewcommand.
+\AddToHook{begindocument/end}{%
+  \renewcommand{\textdegree}{\ensuremath{^\circ}}%
+  \renewcommand{\textmu}{\ensuremath{\mu}}%
+  \renewcommand{\S}{\ensuremath{\mathsection}}}
+\titlespacing*{\section}{0pt}{1.4ex}{0.6ex}
+\titlespacing*{\subsection}{0pt}{1.0ex}{0.4ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=0.5pt,topsep=1.5pt,leftmargin=1.3em}
+\setlist[itemize,1]{label=$\bullet$}               % math bullet (the text bullet loads a bitmap font)
+\setlength{\emergencystretch}{2em}
+\DeclareMathOperator{\sech}{sech}
+\newcommand{\Reff}{R_{\mathrm{eff}}}
+\newcommand{\A}{\textbf{[A]}}
+\newcommand{\f}[1]{\texttt{#1}}
+\newcommand{\fns}[1]{\texorpdfstring{\quad{\normalfont\small\ttfamily #1}}{}}   % function names in a title
+% ---- source tags -----------------------------------------------------------------------------
+\definecolor{cVtwo}{RGB}{0,82,163}      % cold_plate_pipeline_v2.tex
+\definecolor{cTIM}{RGB}{0,122,77}       % tim_grid.tex
+\definecolor{cVone}{RGB}{122,41,135}    % cold_plate_pipeline.tex (v1)
+\definecolor{cNew}{RGB}{196,78,0}       % in none of the three documents
+\newcommand{\vt}[1]{\textcolor{cVtwo}{v2\,\S#1}}
+\newcommand{\tg}[1]{\textcolor{cTIM}{TIM\,\S#1}}
+\newcommand{\vo}[1]{\textcolor{cVone}{v1\,\S#1}}
+\newcommand{\nw}[1]{\textcolor{cNew}{\textbf{new}\,$\cdot$\,#1}}
+\newcommand{\tsrc}[1]{\tag*{\footnotesize #1}}     % source tag on a display line
+\newcommand{\isrc}[1]{{\footnotesize[#1]}}         % source tag inline
+\newcommand{\doi}[1]{doi:\,\url{#1}}               % breakable DOI
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Cold Plate Study: Equations and Their Sources}\\[3pt]
+Every equation in \f{coldPlateStudy.m}, laid out like the v1 pipeline and tagged by origin\\[2pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic) \quad$\bullet$\quad November 30, 2026}
+\end{center}
+
+\section*{Scope, conventions, source tags}
+\begin{itemize}
+\item Steady state, one device position; the design case is the last device in the flow, $i=N_{dev}$ \isrc{\vt{1}}.
+\item SI units inside the model; temperatures in \textdegree C, differences in K.
+\item Fluid properties are constant, evaluated at $T_{in}$ (quoted at 70\,\textdegree C) \isrc{\vt{1}, \vt{8}}.
+\item \textbf{Assumption:} $\partial q/\partial T_j=0$ (Sec.~2).
+\end{itemize}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Tag & Origin \\
+\midrule
+\vt{$n$} & \f{cold\_plate\_pipeline\_v2.tex}, section $n$ \\
+\tg{$n$} & \f{tim\_grid.tex}, section $n$ (replaces v2 \S3.3 for the TIM) \\
+\vo{$n$} & \f{cold\_plate\_pipeline.tex} (v1), section $n$; used only for items that are not in v2 \\
+\nw{\dots} & \textbf{in none of the three documents.} Qualifiers: \emph{derived} (follows from tagged equations; the step is shown); \emph{def.}\ (definition or selection rule); [L$n$] (external source, References); \A{} (assumed value); C1--C4 (deliberate change in the script; the v2 form it replaces is named) \\
+\bottomrule
+\end{tabularx}\\[2pt]
+{\footnotesize Precedence when several documents contain an item: v2, then TIM, then v1. \texttt{Typewriter} names are functions in \f{coldPlateStudy.m}; ``Sec.'' refers to this document.}
+\end{center}
+
+%% ============================================================================================
+\section{Backbone\fns{coldPlateModel, thermalStack}}
+\begin{gather*}
+T_j=T_{in}+q\,\Reff \tsrc{\vt{1}}\\
+\Reff=R_{jc}+R_{PCB}+R_{TIM}+\underbrace{R_{1D}+R_{sp}}_{R_{base}}+R_{conv}+R_{cal},\qquad R_{PCB}=0\ \text{(TSC)} \tsrc{\vt{1}, \vt{3.4}}
+\end{gather*}
+\begin{center}
+\begin{circuitikz}[scale=0.8, transform shape]
+\draw[-latex, thick] (-1.1,0) -- node[above]{$q$} (-0.08,0);
+\draw (0,0) node[circ,label=above:$T_j$]{}
+  to[R, l=$R_{jc}$, a=\scriptsize package] (2.2,0) node[circ]{}
+  to[R, l=$R_{PCB}$, a=\scriptsize PCB (BSC only)] (4.4,0) node[circ]{}
+  to[R, l=$R_{TIM}$, a=\scriptsize TIM] (6.6,0) node[circ,label=above:$T_s$]{}
+  to[R, l=$R_{1D}+R_{sp}$, a=\scriptsize base] (8.8,0) node[circ,label=above:$T_w$]{}
+  to[R, l=$R_{conv}$, a=\scriptsize channels + fins] (11.0,0) node[circ,label=above:$T_{m,N}$]{}
+  to[R, l=$R_{cal}$, a=\scriptsize fluid rise] (13.2,0) node[circ,label=above:$T_{in}$]{};
+\end{circuitikz}
+\end{center}
+
+%% ============================================================================================
+\section{Heat source \texorpdfstring{$q$}{q}\fns{operatingPoints}}
+\begin{gather*}
+q=\frac{P_{tot}}{6}:\qquad \frac{544.1\ \text{W}}{6}=90.68\ \text{W (1200 RPM)},\qquad \frac{1265\ \text{W}}{6}=210.83\ \text{W (200 RPM)} \tsrc{\nw{Power loss.xlsx; split \A}}\\
+v=n\,\pi D\,\frac{60}{63\,360}=0.002975\,D\,n\qquad(v\ \text{in mph},\ n\ \text{in rpm},\ D=26\ \text{in}) \tsrc{\nw{derived}}
+\end{gather*}
+\begin{itemize}
+\item Both operating points apply to both packages (same die). The speed only labels the operating points.
+\item Not implemented \isrc{\vt{2}}: $T_j^{(k+1)}=T_{in}+q\big(T_j^{(k)}\big)\Reff$, which converges only if $G=\Reff\,\partial q/\partial T_j<1$.
+\item \textbf{Caveat:} $R_{DS(on)}$ rises by a factor of 1.64 from 25 to 175\,\textdegree C \isrc{\vt{2}}, so a fixed $q$ underestimates the loss at a hot junction.
+\end{itemize}
+
+%% ============================================================================================
+\section{Conduction stack}
+\subsection{Package\fns{packageData, applyArch, timArea}}
+\begin{gather*}
+R_{jc}=0.16\ \text{K/W (TSC)},\qquad R_{jc}=0.19\ \text{K/W (BSC)},\qquad T_{j,max}=175\,^\circ\mathrm{C} \tsrc{\vt{3.1}}\\
+A_{case}=12.01\times10.33\ \text{mm (TSC)},\qquad A_{case}=9.5\times6.0\ \text{mm (BSC) \A} \tsrc{\vt{9}, \vt{3.1}}\\
+A_{TIM}=A_{case}\ \text{(TSC)},\qquad A_{TIM}=A_{pad}=57\ \text{mm}^2\ \text{(BSC)},\qquad A_{src}=A_{TIM} \tsrc{\vt{3.3}, \vt{3.4}}
+\end{gather*}
+Caveat: $R_{jc}$ is the datasheet maximum, junction to a near-isothermal cooling face; package height is not used thermally \isrc{\vt{3.1}}.
+
+\subsection{PCB layer, BSC only\fns{pcbResistance}}
+\begin{gather*}
+R_{sold}=\frac{t_s}{k_sA_{pad}} \tsrc{\vt{3.2}}\\
+A_{via}=\pi\left[\left(\tfrac d2\right)^2-\left(\tfrac d2-t_p\right)^2\right]\ \text{(unfilled)},\qquad A_{via}=\frac{\pi d^2}{4}\ \text{(filled)} \tsrc{\vt{3.2}}\\
+R_{via}=\frac{t_{PCB}}{N_vk_{Cu}A_{via}},\qquad R_{FR4}=\frac{t_{PCB}}{k_{FR4}\left(A_{pad}-N_v\pi d^2/4\right)},\qquad R_{PCB}=R_{sold}+\left(R_{via}^{-1}+R_{FR4}^{-1}\right)^{-1} \tsrc{\vt{3.2}}\\
+R_{diel}=\frac{t_d}{k_dA_{pad}},\qquad R_{PCB}=R_{sold}+R_{diel}\quad\text{(IMS: the dielectric replaces the via block)} \tsrc{\vt{3.2}}\\
+t_d=100\ \mu\text{m},\qquad k_d=2.2\ \text{W/(m\,K)} \tsrc{\nw{\A{} [L8]}}
+\end{gather*}
+\begin{itemize}
+\item Corollary (unit test, Sec.~11): $R_{PCB}=3.42$ (unfilled), 1.09 (filled), 0.82\,K/W (IMS).
+\item Caveat: [L8] gives $k_d=2.2$\,W/(m\,K) for a 76\,$\mu$m (3\,mil) dielectric, so 100\,$\mu$m is conservative. Its 4.1\,W/(m\,K) entry is a product-level value from a different test.
+\item Caveat: $A_{TIM}=A_{pad}$ ignores lateral spreading in the bottom copper (conservative) \isrc{\vt{3.3}}.
+\end{itemize}
+
+\subsection{TIM\fns{timRpp, timGridRows, admissibleRows, bestAdmissibleRow}}
+\begin{gather*}
+R_{TIM}=\frac{R''_{TIM}}{A_{TIM}} \tsrc{\tg{1}}\\
+R''_{TIM}=\mathcal I\big(R''_{imp};\,\tilde p\big),\qquad \tilde p=\min\big(\max(p,10),200\big)\ \text{psi}\qquad\text{(laminated, \f{imp})} \tsrc{\tg{1}, \tg{8}}\\
+R''_{TIM}=\frac{t_0(1-\delta)}{k}+R''_c\qquad\text{(gap pads, \f{bulk})} \tsrc{\tg{1}}\\
+R''_{TIM}=R''_{meas}=0.61\ ^\circ\mathrm{C\,in^2/W}\qquad(\text{row 7: }t_0=1.016\ \text{mm},\ \delta=0.30) \tsrc{\tg{4}, \tg{6}}\\
+BLT=t_0\ (\f{imp}),\qquad BLT=t_0(1-\delta)\ (\f{bulk},\ \text{row 7}),\qquad R''_{c,eff}=R''_{TIM}-\frac{BLT}{k}\ \ (k\ \text{listed}) \tsrc{\tg{1}, \tg{5}}\\
+1\ ^\circ\mathrm{C\,in^2/W}=6.4516\times10^{-4}\ \mathrm{m^2K/W},\qquad p=50\ \text{psi \A},\qquad R''_c=1.0\times10^{-4}\ \mathrm{m^2K/W}\ \text{(gap pads)} \tsrc{\tg{1}, \tg{5}}
+\end{gather*}
+$\mathcal I$: piecewise-linear interpolation (\f{interp1}) of the impedance tabulated at 10, 25, 50, 100 and 200\,psi \isrc{\tg{3}}. Corollary: the bulk mode is v2's $R_{TIM}=BLT/(k_{TIM}A_{TIM})+R''_c/A_{TIM}$ with $BLT=t_0(1-\delta)$ \isrc{\vt{3.3}}.
+\begin{gather*}
+\mathcal A=\{7,\dots,11\}\ \text{(TSC, one rigid plate: compliant pads)},\qquad \mathcal A=\{1,\dots,11\}\ \text{(TSC clamped; BSC)} \tsrc{\tg{2}, \tg{6}}\\
+k^*=\arg\min_{k\in\mathcal A}R''_k \tsrc{\nw{def.}}\\
+k_{ref}=10\qquad(\text{TGP 3000},\ t_0=0.508\ \text{mm},\ \delta=0.30) \tsrc{\tg{7}}\\
+\text{per-device clamping needed}\iff\text{TSC}\wedge\neg\,\text{compliant}_k,\qquad \text{may not reflow}\iff T_{pc,k}\ge T_{in} \tsrc{\tg{6}, \tg{7}}\\
+R''_{TIM,reg}=\frac{300\ \mu\text{m}}{5\ \text{W/(m\,K)}}=6.0\times10^{-5}\ \mathrm{m^2K/W}\qquad(R''_c=0;\ \text{regression only}) \tsrc{\vt{8}, \vt{9}}
+\end{gather*}
+\begin{itemize}
+\item Caveat: the regression TIM is not an admissible (insulating) product \isrc{\tg{7}}.
+\item Caveat: BSC on IMS uses the same insulating catalog. A non-insulating TIM would be allowed there but has no sourced data, so this is conservative \isrc{\tg{2}}.
+\item Caveat: catalog values are typical, not specifications \isrc{\tg{9}}.
+\end{itemize}
+
+\subsection{Cold plate base: 1D conduction + spreading (Lee et al., 1995)\fns{spreadingLee}}
+\begin{gather*}
+r_1=\sqrt{A_{src}/\pi},\qquad r_2=\sqrt{A_p/\pi},\qquad \epsilon_{sp}=\frac{r_1}{r_2},\qquad \tau=\frac{t_b}{r_2},\qquad Bi=\frac{h_{eff,N}\,r_2}{k_{cp}} \tsrc{\vt{3.4}}\\
+\lambda=\pi+\frac{1}{\sqrt\pi\,\epsilon_{sp}},\qquad \Phi=\frac{\tanh(\lambda\tau)+\lambda/Bi}{1+(\lambda/Bi)\tanh(\lambda\tau)} \tsrc{\vt{3.4}}\\
+R_{1D}=\frac{t_b}{k_{cp}A_p},\qquad R_{sp}=\frac{(1-\epsilon_{sp})\,\Phi}{\pi k_{cp}r_1} \tsrc{\vt{3.4}}
+\end{gather*}
+\begin{itemize}
+\item $h_{eff,N}$ comes from Sec.~4.5, so convection is computed before spreading \isrc{\vt{3.4}}.
+\item Caveats \isrc{\vt{3.4}}: center (maximum) value; rectangles mapped to equal-area circles; $R_{1D}$ uses $A_p$, so also adding $t_b/(k_{cp}A_{src})$ would double count.
+\end{itemize}
+\textbf{Lemma (base thickness)} \isrc{\nw{derived from \vt{3.4}}}. Let $a=\lambda/Bi$; $\epsilon_{sp}$, $\lambda$ and $Bi$ do not depend on $t_b$.
+\begin{gather*}
+\frac{\partial\Phi}{\partial\tau}=\frac{\lambda\,(1-a^2)\sech^2(\lambda\tau)}{\big(1+a\tanh\lambda\tau\big)^2},\qquad
+\operatorname{sign}\frac{\partial^2\Phi}{\partial\tau^2}=\operatorname{sign}\big(a^2-1\big)\\
+\frac{d}{dt_b}\big(R_{1D}+R_{sp}\big)=0\iff\frac{\partial\Phi}{\partial\tau}=-\frac{\epsilon_{sp}}{1-\epsilon_{sp}}
+\end{gather*}
+\begin{itemize}
+\item $Bi<\lambda$: $R_{sp}$ decreases and is convex in $t_b$, and $R_{1D}$ is linear, so $R_{1D}+R_{sp}$ is convex with exactly one minimizer on $[t_{b,min},t_{b,max}]$. It is interior when the derivative changes sign in the interval.
+\item $Bi\ge\lambda$: $R_{1D}+R_{sp}$ is nondecreasing, so $t_b^*=t_{b,min}$.
+\item Corollary: $h_{eff}$, $R_{conv}$, $R_{cal}$ and $\Delta P$ do not depend on $t_b$, so $t_b$ can be optimized separately for each geometry (Sec.~8). At the v2 baseline ($\epsilon_{sp}=0.288$, $Bi=0.677$, $\lambda=5.10$), the stationarity condition gives $t_b^*\approx7.9$\,mm.
+\end{itemize}
+
+%% ============================================================================================
+\section{Convection: heat transfer procedure applied to the cold plate}
+\subsection{Geometry and flow\fns{channelGeometry, channelFlowNu}}
+\begin{gather*}
+A_c=wH,\qquad P=2(w+H),\qquad D_h=\frac{4A_c}{P},\qquad \epsilon_{ch}=\frac{\min(w,H)}{\max(w,H)} \tsrc{\vt{4}}\\
+s=\frac{W_{cp}}{N_{ch}},\qquad t_w=\frac{W_{cp}}{N_{ch}}-w\qquad(W_{cp}=60\ \text{mm, fixed}) \tsrc{\vt{3.4}\ solved for $t_w$; \nw{C1}}\\
+\text{feasible}\iff t_w\ge t_{w,min}=0.5\ \text{mm} \tsrc{\nw{C4, \A{} [L7]}}\\
+A_p=\frac{W_{cp}L}{N_{dev}} \tsrc{\vt{3.4}}\\
+\dot m=\rho\dot V,\qquad \bar u=\frac{\dot V}{N_{ch}A_c},\qquad Re=\frac{4\dot m}{\mu N_{ch}P}=\frac{\rho\bar uD_h}{\mu},\qquad Pr=\frac{\mu c_p}{k},\qquad Gz=\frac{D_h\,Re\,Pr}{L} \tsrc{\vt{4}}
+\end{gather*}
+\begin{itemize}
+\item C1 replaces v2's $W_{cp}=N_{ch}(w+t_w)$ with $t_w$ fixed. Lemma: the two agree at the v2 baseline, $W_{cp}=20\,(2+1)$\,mm. Corollary: $A_p$ is the same for every geometry.
+\item Caveat: [L7] lists 0.8\,mm as the recommended minimum wall in metals and 0.5\,mm as feasible.
+\end{itemize}
+\begin{gather*}
+w(D_h;H)=\frac{D_hH}{2H-D_h}\quad(D_h<2H) \tsrc{\nw{derived: $D_h=2wH/(w+H)$}}\\
+D_h(Re;N,H):\qquad P=\frac{4\dot m}{\mu N\,Re},\qquad w=\frac P2-H,\qquad D_h=\frac{4wH}{P} \tsrc{\nw{derived: $Re=4\dot m/(\mu NP)$}}\\
+D_{h,base}=\frac{2\cdot2\cdot5}{2+5}\ \text{mm}=\frac{20}{7}\ \text{mm},\qquad N_{max}(D_h)=\frac{W_{cp}}{w(D_h;H)+t_{w,min}} \tsrc{\nw{derived}}
+\end{gather*}
+
+\subsection{Regime and development\fns{channelFlowNu}}
+\begin{gather*}
+\text{laminar: }Re<2300,\qquad \text{transitional: }2300\le Re<4000,\qquad \text{turbulent: }Re\ge4000 \tsrc{\vt{4}}\\
+\gamma=\frac{Re-2300}{1700}\ \text{(transitional)},\qquad \gamma=0\ \text{(laminar)},\qquad \gamma=1\ \text{(turbulent)} \tsrc{\vt{4}}\\
+L_h=0.05\,Re\,D_h,\qquad L_t=L_h\,Pr\qquad\text{(laminar)} \tsrc{\vt{4}}\\
+L_h=L_t=10\,D_h\qquad\text{(turbulent)} \tsrc{\vt{4}}\\
+L_h=L_t=10\,D_h\qquad\text{(transitional; reported only)} \tsrc{\nw{\A; turbulent value of \vt{4}}}
+\end{gather*}
+Caveat: the onset of transition depends on the inlet and manifold \isrc{\vt{4}}.
+
+\subsection{Mean Nusselt number (\texorpdfstring{$D_h$}{Dh} basis, uniform wall flux)\fns{nuLaminar, nuGnielinski, nuFd}}
+\begin{gather*}
+Nu_{fd}=8.235\left(1-2.0421\epsilon_{ch}+3.0853\epsilon_{ch}^2-2.4765\epsilon_{ch}^3+1.0578\epsilon_{ch}^4-0.1861\epsilon_{ch}^5\right) \tsrc{\vt{4}}\\
+Nu_{Lev}=1.95\,Gz^{1/3}\,\sigma,\qquad \overline{Nu}_{lam}=\max\left(Nu_{Lev},\,Nu_{fd}\right),\qquad \sigma=1\ \text{(default)} \tsrc{\vt{4}}\\
+\sigma=\left(\frac{fRe_F}{16}\right)^{1/3}\ \text{(option)},\qquad fRe_F=24\left(1-1.3553\epsilon_{ch}+1.9467\epsilon_{ch}^2-1.7012\epsilon_{ch}^3+0.9564\epsilon_{ch}^4-0.2537\epsilon_{ch}^5\right) \tsrc{\vo{4}}\\
+\overline{Nu}_{turb}=\frac{(f/8)(Re-1000)\,Pr}{1+12.7\sqrt{f/8}\left(Pr^{2/3}-1\right)}\left[1+\left(\frac{D_h}{L}\right)^{2/3}\right] \tsrc{\vt{4}}\\
+f=\left(0.790\ln Re-1.64\right)^{-2}\ (k_s=0),\qquad f=f_{D,turb}(Re,k_s,D_h)\ \text{from Sec.~5}\ (k_s>0) \tsrc{\vt{4}, \vt{5}}\\
+\overline{Nu}=(1-\gamma)\,\overline{Nu}_{lam}\big|_{Re=2300}+\gamma\,\overline{Nu}_{turb}\big|_{Re=4000}\qquad\text{(transitional)} \tsrc{\vt{4}}\\
+\overline{Nu}=\overline{Nu}_{turb}(Re)\ \text{(turbulent)},\qquad \bar h=\frac{\overline{Nu}\,k}{D_h} \tsrc{\vt{4}}
+\end{gather*}
+\begin{itemize}
+\item Caveats \isrc{\vt{4}}: Lévêque is accurate for $Gz\gtrsim100$; Gnielinski is valid for $3000\lesssim Re\lesssim5\times10^6$ and $0.5\lesssim Pr\lesssim2000$.
+\item The laminar term of the blend uses $Re=2300$ with the actual $Pr$, $D_h$ and $L$.
+\end{itemize}
+
+\subsection{Device position\fns{positionFactor, nuLaminar}}
+\begin{gather*}
+S_N=\frac{x_2^{2/3}-x_1^{2/3}}{x_2-x_1},\qquad x_1=\frac{N_{dev}-1}{N_{dev}},\quad x_2=1\qquad\Rightarrow\ S_6=0.687 \tsrc{\vt{4}}\\
+Nu_{dev,lam}=\max\left(S_N\,Nu_{Lev},\ Nu_{fd}\right) \tsrc{\nw{C2, [L1]--[L3]}}\\
+Nu_{dev}=(1-\gamma)\,Nu_{dev,lam}\big|_{Re=2300}+\gamma\,\overline{Nu}_{turb}\big|_{Re=4000}\qquad\text{(transitional)} \tsrc{\nw{C2, [L5]}}\\
+Nu_{dev}=\overline{Nu}_{turb}\ \ (S=1,\ \text{turbulent}),\qquad h_N=\frac{Nu_{dev}\,k}{D_h} \tsrc{\vt{4}}\\
+S_{eff}=Nu_{dev}/\overline{Nu}\qquad\text{(reported)} \tsrc{\nw{def.}}
+\end{gather*}
+\begin{itemize}
+\item $x$ is normalized by $L$; this is identical to v2's $S_i=L^{1/3}(x_2^{2/3}-x_1^{2/3})/(x_2-x_1)$.
+\item C2 replaces v2's $h_N=S_N\bar h$ (laminar) and $S=1$ (transitional). Lemma: C2 equals v2 when $Re\ge4000$, and when $Re<2300$ with $S_N Nu_{Lev}\ge Nu_{fd}$. Otherwise the laminar C2 value is $Nu_{fd}$, larger than v2's. At the v2 baseline, $S_6Nu_{Lev}=0.687\times14.3=9.8>4.48$, so the regression is unchanged.
+\item Basis: along the thermal entrance the local laminar $Nu$ approaches $Nu_{fd}$ from above (Graetz--Lévêque behavior; attributed to [L3] but not checked against its text), so a segment mean below $Nu_{fd}$ is not expected. $\max(\cdot)$ is the $n\to\infty$ limit of the Churchill--Usagi blend $(y_1^n+y_2^n)^{1/n}$ [L1] and lies below every finite-$n$ blend, for example the $n=5$ blend of Lévêque-type and fully developed terms in [L2, Eq.~45]. It is therefore conservative.
+\item Corollary: $h_N$ is continuous at $Re=2300$ and 4000 (checked in Sec.~11). v2's form steps by about 45\,\% at $Re=2300$.
+\end{itemize}
+
+\subsection{Channel walls as fins\fns{finEfficiency}}
+\begin{gather*}
+m_f=\sqrt{\frac{2h}{k_{cp}t_w}},\qquad \eta_f=\frac{\tanh(m_fH)}{m_fH},\qquad h_{eff}=h\,\frac{w+2\eta_fH}{w+t_w} \tsrc{\vt{4}}\\
+h=h_N\to h_{eff,N}\ \text{(network; Lee's }Bi),\qquad h=\bar h\to\bar h_{eff}\ \text{(plate check)},\qquad R_{conv}=\frac{1}{h_{eff,N}\,A_p} \tsrc{\vt{4}}
+\end{gather*}
+Assumptions \isrc{\vt{4}}: adiabatic wall tip at the lid; lid area neglected (conservative).
+
+\subsection{Caloric resistance and plate-level check\fns{thermalStack, coldPlateModel}}
+\begin{gather*}
+T_{m,i}=T_{in}+\frac{\sum_{j<i}q_j+\tfrac12q_i}{\dot mc_p}\ \Rightarrow\ R_{cal}=\frac{N_{dev}-\tfrac12}{\dot mc_p},\qquad T_{m,N}=T_{in}+q\,R_{cal} \tsrc{\vt{4}}\\
+T_{out}=T_{m,N}+\frac{q}{2\dot mc_p}=T_{in}+\frac{N_{dev}\,q}{\dot mc_p} \tsrc{\nw{derived}}\\
+NTU=\frac{\bar h_{eff}W_{cp}L}{\dot mc_p},\qquad R_{plate}=\frac{1}{\dot mc_p\left[1-\exp(-NTU)\right]} \tsrc{\vt{4}}\\
+R_{plate}\approx\frac{1}{\bar h_{eff}W_{cp}L}+\frac{1}{2\dot mc_p}\qquad(\text{small }NTU;\ \text{check only}) \tsrc{\vo{4}}
+\end{gather*}
+Assumption: every device carries the same $q$ (conservative) \isrc{\vt{4}}.
+
+%% ============================================================================================
+\section{Pressure drop and cooling power\fns{pressureDrop, haalandDarcy, fAppLaminarMY}}
+\begin{gather*}
+\Delta P=\underbrace{f_D\frac{L}{D_h}\frac{\rho\bar u^2}{2}}_{\Delta P_{fric}}+\underbrace{K(\infty)\frac{\rho\bar u^2}{2}}_{\Delta P_{ent}}+\underbrace{K_{minor}\frac{\rho\bar u^2}{2}}_{\Delta P_{minor}} \tsrc{\vt{5}}\\
+\Delta P_{ch}=\Delta P_{fric}+\Delta P_{ent}\qquad\text{(channels only)} \tsrc{\vt{9}}\\
+f_{D,lam}=\frac{(fRe)_D}{Re},\qquad (fRe)_D=96\left(1-1.3553\epsilon_{ch}+1.9467\epsilon_{ch}^2-1.7012\epsilon_{ch}^3+0.9564\epsilon_{ch}^4-0.2537\epsilon_{ch}^5\right) \tsrc{\vt{5}}\\
+\frac{1}{\sqrt{f_{D,turb}}}=-1.8\log_{10}\!\left[\left(\frac{k_s}{3.7D_h}\right)^{1.11}+\frac{6.9}{Re}\right] \tsrc{\vt{5}}\\
+f_D=(1-\gamma)\,f_{D,lam}(2300)+\gamma\,f_{D,turb}(4000)\qquad\text{(transitional)} \tsrc{\nw{C3, [L5] [L6]}}\\
+\dot V\Delta P\ \text{(ideal)},\qquad P_{pump}=\frac{\dot V\Delta P}{\eta_{pump}} \tsrc{\vt{5}}\\
+\eta_{pump}=0.5 \tsrc{\nw{\A, no source}}
+\end{gather*}
+\begin{itemize}
+\item C3 replaces v2's transitional rule $f_D=\max(f_{D,lam},f_{D,turb})$. Lemma: the two are identical outside $2300\le Re<4000$. Corollary: $\Delta P$ is continuous at $Re=2300$ and 4000; v2's rule steps $\Delta P$ by about 24\,\% at $Re=2300$.
+\item Basis for C3: [L5] interpolates $Nu$ linearly over the same range, and [L6] interpolates $f$ (cubic) over $2000<Re<4000$. No source was found for a \emph{linear} $f$ blend; it is chosen for continuity.
+\item Caveats \isrc{\vt{5}}: $K(\infty)=1.25$ is the circular-tube value \A; $k_s=0$ because machined aluminum is hydraulically smooth. $\eta_{pump}$ will come from the pump datasheets.
+\end{itemize}
+\textbf{Option \f{frictionModel = "MY"}} (developing laminar flow; Fanning factor on the $\sqrt{A}$ basis):
+\begin{gather*}
+Re_{\sqrt A}=Re\,\frac{\sqrt{A_c}}{D_h}=\frac{\rho\bar u\sqrt{A_c}}{\mu},\qquad z^+=\frac{L}{\sqrt{A_c}\,Re_{\sqrt A}} \tsrc{\vo{5}}\\
+fRe_{\sqrt A}=\frac{12}{\sqrt{\epsilon_{ch}}\,(1+\epsilon_{ch})\left[1-\dfrac{192\,\epsilon_{ch}}{\pi^5}\tanh\left(\dfrac{\pi}{2\epsilon_{ch}}\right)\right]} \tsrc{\vo{5}}\\
+f_{app}=\frac{\left[\left(fRe_{\sqrt A}\right)^2+\left(3.44/\sqrt{z^+}\right)^2\right]^{1/2}}{Re_{\sqrt A}},\qquad f_{D,lam}=4f_{app},\qquad K(\infty)\to0 \tsrc{\vo{5}}
+\end{gather*}
+$K(\infty)\to0$ because the entrance effect is already inside $f_{app}$. Transitional flow uses C3 with $f_{D,lam}=4f_{app}$. Caveat: about 5\,\% below Darcy--Weisbach $+\,K(\infty)$ at the baseline, 1028 vs.\ 1082\,Pa \isrc{\vt{5}, \vt{9}}.
+
+%% ============================================================================================
+\section{Assembly, solve, outputs\fns{coldPlateModel}}
+Per design point (one call of \f{coldPlateModel}):
+\begin{enumerate}[leftmargin=1.6em]
+\item Inputs (Sec.~10); fluid properties at $T_{in}$ \isrc{\vt{6}}.
+\item \f{channelGeometry}: Sec.~4.1. Stop if the walls are infeasible \isrc{\nw{C4}}.
+\item \f{channelFlowNu}: Secs.~4.1--4.4 $\to\bar h,\ h_N$.
+\item \f{finEfficiency}$(h_N)$: Sec.~4.5 $\to h_{eff,N}$.
+\item \f{pressureDrop}: Sec.~5.
+\item \f{pcbResistance}: Sec.~3.2; TIM: Sec.~3.3.
+\item \f{thermalStack}: Secs.~3.4, 4.5, 4.6 $\to\Reff$; then the outputs and flags below.
+\end{enumerate}
+\begin{gather*}
+R_{rest}=R_{1D}+R_{sp}+R_{conv}+R_{cal} \tsrc{\nw{def.}}\\
+\Reff=R_{jc}+R_{PCB}+R_{TIM}+R_{rest},\qquad \phi_{TIM}=\frac{R_{TIM}}{\Reff} \tsrc{\vt{1}, \vt{3.3}}\\
+T_j=T_{in}+q\,\Reff,\qquad \Delta T_m=T_{j,max}-T_j \tsrc{\vt{1}}\\
+\text{pass}\iff T_j\le T_{j,max} \tsrc{\nw{def.}}\\
+q_{max}=\frac{T_{j,max}-T_{in}}{\Reff} \tsrc{\vt{6}}\\
+T_{in,max}=T_{j,max}-q\,\Reff,\qquad R_{eff,lim}=\frac{T_{j,max}-T_{in}}{q} \tsrc{\nw{derived from \vt{1}}}\\
+\text{flag}_{Gz}=\text{laminar}\wedge Gz<100,\qquad \text{flag}_{dev}=\text{laminar}\wedge L>L_t \tsrc{\vt{6}}\\
+\text{flag}_u=\bar u>3\ \text{m/s},\qquad \text{flag}_s=s>5\ \text{mm} \tsrc{\nw{C4, \A; [L9] for $\bar u$}}\\
+\Delta T_j=T_{j,BSC}-T_{j,TSC}\ \text{(equal $q$)},\qquad \frac{q_{max,TSC}}{q_{max,BSC}} \tsrc{\vt{6}}
+\end{gather*}
+\begin{itemize}
+\item Corollary: $R_{rest}$ depends only on the cold plate, the flow and $A_{src}$ (one value per architecture). $R_{jc}$, $R_{PCB}$ and $R_{TIM}$ therefore add in series afterwards (Secs.~7 and 8).
+\item Caveat: no firm published velocity limit for aluminum coolant passages was found. [L9] gives the critical-velocity concept and one data point: 6061-T6 at about 2.4\,m/s in deionized water showed minimal erosion. The pitch flag (pitch above about half the device size, where the fins are smeared) has no external source.
+\item Not implemented: mapping $q_{max}$ to phase current with the Simulink model \isrc{\vt{6}}.
+\end{itemize}
+
+%% ============================================================================================
+\section{Sweeps and studies\fns{runGeometrySweep, runCases, timGridResults, timSensitivity}}
+\textbf{Geometry sweep} (per architecture; $H=5$\,mm, $t_b=3$\,mm, Al). The variables come from the v2 optional-geometry sweep \isrc{\vt{6}}.
+\begin{gather*}
+N_{ch}\in\{4,\dots,60\},\qquad D_h\in\{60\ \text{log-spaced values in }[0.75,5]\ \text{mm}\}\cup\{20/7\ \text{mm}\},\qquad w=w(D_h;H) \tsrc{\nw{def.}}\\
+(N^*,D_h^*)_b=\arg\min R_{rest}\ \ \text{s.t. feasible},\ \Delta P\le b,\qquad b\in\{2,5,10,20\}\ \text{kPa} \tsrc{\nw{def.}}\\
+\Reff(b)=R_{jc}+R_{PCB}+R_{TIM}(k^*)+R_{rest}(N^*,D_h^*) \tsrc{\vt{1}}
+\end{gather*}
+\textbf{Cases:} 5 configurations (TSC rigid, TSC clamped, BSC FR-4 unfilled, BSC FR-4 filled, BSC IMS) $\times$ $\{k_{ref},k^*\}$ $\times$ $\{q_{1200},q_{200}\}$ \isrc{\vt{6}, \tg{6}}.\\
+\textbf{TIM grid:} 11 rows $\times$ 5 configurations; pass $\iff k\in\mathcal A\wedge T_j\le T_{j,max}$ \isrc{\tg{6}; \nw{def.}}.\\
+\textbf{TIM sensitivity} (baseline channels, $q=q_{1200}$; TSC, and BSC on FR-4 with filled vias):
+\begin{gather*}
+\text{bulk: }k\in\{2.4,3.0\}\ \text{W/(m\,K)},\qquad t_0\in\{0.254,0.381,0.508,1.016,1.5,2.0\}\ \text{mm} \tsrc{\tg{6}}\\
+\delta\in\{0.1,0.2,0.3\},\qquad R''_c\in\{0.5,1.0,1.5\}\ \mathrm{K\,cm^2/W} \tsrc{\tg{6}}\\
+\text{\f{imp}: }p\in\{10,25,50,100,200\}\ \text{psi (catalog products 1--6)} \tsrc{\tg{6}}\\
+T_j=T_{in}+q\left[R_{jc}+R_{PCB}+R_{rest}+\frac{R''}{A_{TIM}}\right],\qquad q_{max}=\frac{T_{j,max}-T_{in}}{R_{jc}+R_{PCB}+R_{rest}+R''/A_{TIM}} \tsrc{\vt{1}, \vt{6}}
+\end{gather*}
+\textbf{Figure quantities} (TSC with per-device clamping and $k^*$ unless noted):
+\begin{gather*}
+\text{Fig.~5: } q_{max}(N_{ch},D_h)=\frac{T_{j,max}-T_{in}}{R_{jc}+R_{TIM}(k^*)+R_{rest}};\ \text{contours } \Delta P=b,\ Re\in\{2300,4000\},\ q_{max}=q_{1200} \tsrc{\vt{6}}\\
+\text{Fig.~5 edges: } N_{max}(D_h)\ \text{(Sec.~4.1)},\qquad \Delta P=50\ \text{kPa (grey above)} \tsrc{\nw{derived; C4, \A}}\\
+\text{Fig.~6 front: sort by } \dot V\Delta P,\ \text{keep } T_j\le\operatorname{cummin}T_j \tsrc{\nw{def.}}\\
+\Delta T_{j,rigid}=\frac{q_{1200}\,\big[R''(k^*_{rigid})-R''(k^*)\big]}{A_{case}} \tsrc{\nw{derived from \vt{1}}}\\
+\text{Figs.~7, 10: } T_{j,max}-\Delta T_m^*=T_{in}+q\,R_{target};\qquad \text{Fig.~9: } R_{eff,lim},\ R_{target}\ \text{(Sec.~8)} \tsrc{\nw{derived}}
+\end{gather*}
+Fig.~6's front keeps ties ($\le$); the optimizer's front (Sec.~8) requires a strict decrease.
+
+%% ============================================================================================
+\section{Optimization at the 1200 RPM load\fns{runOptimization}}
+Script Sec.~7. Every item in this section is in none of the three documents (\textcolor{cNew}{\textbf{new}}). The design variables are the v2 optional-geometry list \isrc{\vt{6}}.
+Fixed: $q=q_{1200}$, $\dot V=10$\,L/min, $T_{in}=65$\,\textdegree C; TSC with per-device clamping and $k^*$ (Hi-Flow 300P 1.0 mil).
+\begin{gather*}
+x=(N,w,H,t_b,k_{cp}),\qquad N\in\mathbb Z,\qquad k_{cp}\in\{167,390\}\ \text{W/(m\,K)} \tsrc{\nw{def.}; $k_{cp}$: \vt{6}, \vt{8}}\\
+w\ge0.5,\qquad \frac{W_{cp}}{N}-w\ge0.5,\qquad 1\le H\le10,\qquad \frac Hw\le10,\qquad 2\le t_b\le10\qquad(\text{mm}) \tsrc{\nw{\A{} [L7]}}\\
+R_{up}=R_{jc}+R_{PCB}+R_{TIM}(k^*),\qquad R_{target}=\frac{T_{j,max}-\Delta T_m^*-T_{in}}{q},\qquad \Delta T_m^*=10\ \text{K} \tsrc{\nw{derived from \vt{1}}}
+\end{gather*}
+\begin{itemize}
+\item \textbf{Caveat (manufacturing):} [L7] recommends walls of at least 0.8\,mm (0.5\,mm feasible) and a cavity depth of about $4\times$ its width; cavities deeper than $6\times$ the tool diameter need specialized tooling (up to 30:1). $H/w\le10$ is beyond the recommendation, and the Al optimum sits on $H/w=10$ ($w\approx0.9$\,mm, $H\approx9$\,mm). Confirm with the machine shop. The $t_b$ and $H_{min}$ limits have no external source.
+\end{itemize}
+\textbf{Inner problem} (\f{optimalBase}):
+\[
+t_b^*(N,w,H,k_{cp})=\arg\min_{t_b\in[2,10]\,\text{mm}}\left[\frac{t_b}{k_{cp}A_p}+R_{sp}\big(h_{eff,N},k_{cp},r_1,r_2,t_b\big)\right] \tsrc{\nw{def.; \f{fminbnd} [L14]}}
+\]
+The minimizer is unique by the Sec.~3.4 lemma. \f{fminbnd} (golden-section search with parabolic interpolation, tolerance $10^{-8}$\,m) finds it [L14].\\
+\textbf{Grid search} (\f{designSearch}):
+\begin{gather*}
+N\in\{2,\dots,60\},\qquad w\in\{60\ \text{log-spaced values in }[0.5,20]\ \text{mm}\} \tsrc{\nw{def.}}\\
+H\in\{1,1.5,\dots,10\}\ \text{mm},\qquad k_{cp}\in\{167,390\}\ \text{W/(m\,K)} \tsrc{\nw{def.}}
+\end{gather*}
+\textbf{Pareto front} (\f{paretoIndices}):
+\begin{gather*}
+\mathcal D=\{\text{designs with }\Delta P\le50\ \text{kPa}\},\ \text{sorted by }(\Delta P,R_{rest}) \tsrc{\nw{def.}}\\
+i\in\mathcal F\iff R_{rest,i}<\min_{j<i}R_{rest,j}-10^{-12} \tsrc{\nw{[L11] [L12]}}\\
+\text{validity front: drop laminar designs with } Gz<Gz_{min}=100 \tsrc{\nw{def.}; $Gz_{min}$: \vt{4}}
+\end{gather*}
+Check: along $\mathcal F$, $\Delta P$ is nondecreasing and $R_{rest}$ strictly decreasing.\\
+\textbf{Picks} (\f{frontPicks}):
+\begin{gather*}
+x_b=\arg\min R_{rest}\ \text{s.t. }\Delta P\le b\ =\ \text{last } i\in\mathcal F \text{ with } \Delta P_i\le b,\qquad b\in\{2,5,10,20\}\ \text{kPa} \tsrc{\nw{[L10]}}\\
+x_m=\arg\min\Delta P\ \text{s.t. } T_{in}+q\,(R_{up}+R_{rest})\le T_{j,max}-\Delta T_m^*\ =\ \text{first such } i\in\mathcal F \tsrc{\nw{[L10]}}\\
+x_{max}=\text{last } i\in\mathcal F\quad(\Delta P\le50\ \text{kPa}) \tsrc{\nw{def.}}
+\end{gather*}
+\textbf{Lemma} \isrc{\nw{derived}}: on the grid these $\varepsilon$-constraint optima are exactly the front points named. The running minimum of $R_{rest}$ over designs with $\Delta P\le b$ is attained at the last front point with $\Delta P\le b$. The first design in $\Delta P$ order with $R_{rest}\le R_{target}-R_{up}$ beats every earlier design, so it is on $\mathcal F$.\\
+\textbf{Refinement} (\f{refinePick}). For $N\in\{N^*-1,N^*,N^*+1\}$ with $N\ge2$, the design vector is $x=(w,H)$ in mm, bounded by $\ell=(w_{min},H_{min})\le x\le u=(W_{cp}/N-t_{w,min},\,H_{max})$. Every evaluation uses $t_b=t_b^*(x)$.
+\begin{gather*}
+\text{budget pick:}\quad \min_x R_{rest}(x)\quad\text{s.t.}\quad \frac Hw-10\le0,\qquad \frac{\Delta P(x)}{b}-1\le0 \tsrc{\nw{def.; [L13] [L14]}}\\
+\text{margin pick:}\quad \min_x \Delta P(x)\quad\text{s.t.}\quad \frac Hw-10\le0,\qquad \frac{R_{up}+R_{rest}(x)}{R_{target}}-1\le0 \tsrc{\nw{def.; [L13] [L14]}}\\
+\text{infeasible geometry:}\quad R_{rest}=10^3\ \text{K/W},\qquad \Delta P=10^9\ \text{Pa} \tsrc{\nw{def.}}
+\end{gather*}
+Solver: \f{fmincon} with \f{sqp} when the Optimization Toolbox is licensed [L13, L14]. A result is kept only if $c(x)\le10^{-10}$ and it improves on the grid pick. The fallback is:
+\[
+x(z)=\ell+(u-\ell)\left(\tfrac12+\tfrac1\pi\arctan z\right),\qquad F(z)=f\big(x(z)\big)+10^6\sum_i\max\big(0,\,c_i(x(z))\big)^2 \tsrc{\nw{[L15] [L13]}}
+\]
+$F$ is minimized by \f{fminsearch} (Nelder--Mead) [L14]. The bounds are removed by a variable transformation [L15]; the arctan form is the script's choice.
+\begin{itemize}
+\item Pull-back (\f{pullBackToFeasible}): if $c(x)\not\le0$ and $c(x_0)\le0$, bisect $s\in[0,1]$ for 50 steps on $x_0+s\,(x-x_0)$ and keep the largest feasible $s$ found. Lemma: the result is feasible, because $s=0$ is feasible and the lower bracket moves only to feasible points. Caveat: the feasible set need not be convex, so the point found is feasible but not necessarily the boundary point nearest $x$.
+\item Active constraints (\f{activeConstraints}), within 0.1\,\% of a bound: wall, width, depth, depth/width, base, $T_j$ target, $\Delta P$ \isrc{\nw{def.}}.
+\end{itemize}
+\textbf{All configurations} (\f{allConfigurations}):
+\begin{gather*}
+\hat x=\arg\min_{\text{grid}}R_{rest}\ \ \text{s.t. }\Delta P\le50\ \text{kPa}\qquad(\text{per configuration and }k_{cp}) \tsrc{\nw{def.}}\\
+\text{meets}\iff R_{up}+R_{rest}(\hat x)\le R_{eff,lim} \tsrc{\nw{def.}}\\
+\Delta P_{min}=\min\left\{\Delta P:\ \Delta P\le50\ \text{kPa},\ R_{up}+R_{rest}\le R_{eff,lim}\right\} \tsrc{\nw{def.}}
+\end{gather*}
+\textbf{System curves} (\f{showcaseDesigns}): fixed geometry, $\dot V\in\{2,3,\dots,20\}$\,L/min $\to\Delta P(\dot V)$ and $T_j(\dot V)$ by Secs.~4--6 \isrc{\nw{def.}}.
+\begin{itemize}
+\item Corollary: the pump operating point is where $\Delta P(\dot V)$ meets the pump curve (next step; not implemented).
+\item Caveat: grid search plus local polishing gives no guarantee of a global optimum; the front is a discrete approximation.
+\end{itemize}
+
+%% ============================================================================================
+\section{Extensions (not implemented)}
+\begin{itemize}
+\item Full combined-entry Nusselt model (Muzychka--Yovanovich) for $Pr\approx1$ or $Gz<100$ \isrc{\vt{7}}.
+\item TSC secondary heat path through the leads and the PCB \isrc{\vt{7}}.
+\item Lateral spreading in the BSC bottom copper \isrc{\vt{7}}.
+\end{itemize}
+
+%% ============================================================================================
+\section{Input parameters\fns{baselineInputs, pcbInputs, timCatalog, S}}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.4cm}@{}}
+\toprule
+Group & Parameter & Value & Tag \\
+\midrule
+Load & $q$ per device & 90.68\,W (1200 RPM); 210.83\,W (200 RPM) & \nw{xlsx} \\
+ & $N_{dev}$ & 6 \A & \vt{8} \\
+Package & $R_{jc}$; $A_{case}$; $T_{j,max}$ & Sec.~3.1 & \vt{3.1}, \vt{9} \\
+PCB & $N_v$, $d$, $t_p$, $t_{PCB}$, $A_{pad}$ & 54; 0.30\,mm; 25\,$\mu$m; 1.6\,mm; 57\,mm$^2$ \A & \vt{8} \\
+ & $k_{Cu}$, $k_{FR4}$; $t_s$, $k_s$ & 390, 0.30\,W/(m\,K); 75\,$\mu$m, 58\,W/(m\,K) \A & \vt{8} \\
+ & $t_d$, $k_d$ (IMS) & 100\,$\mu$m, 2.2\,W/(m\,K) \A & \nw{[L8]} \\
+TIM & catalog; $C_{imp}$; $R''_c$ (gap pads); $p$ & 9 products, 11 rows; $6.4516\times10^{-4}$; $1.0\times10^{-4}$\,m$^2$K/W; 50\,psi \A & \tg{1}, \tg{5}, \tg{6}, \tg{8} \\
+ & regression TIM & 300\,$\mu$m, 5\,W/(m\,K), $R''_c=0$ & \vt{8} \\
+Cold plate & $k_{cp}$ & 167 (Al 6061-T6) \A; Cu 390 & \vt{8}; Cu: \vt{6}, \vt{8} \\
+ & $t_b$; $L$; $H$; $N_{ch}$; $w$ & 3\,mm; 150\,mm; 5\,mm; 20; 2\,mm \A & \vt{8} \\
+ & $W_{cp}$ & 60\,mm $=20\,(2+1)$\,mm, held fixed & \vt{3.4}, \vt{8}; \nw{C1} \\
+ & $t_{w,min}$ & 0.5\,mm \A & \nw{[L7]} \\
+Coolant & fluid; $T_{in}$; $\dot V$ & 50/50 WEG; 65\,\textdegree C; 10\,L/min & \vt{8} \\
+ & $\rho$, $k$, $c_p$, $\mu$ (70\,\textdegree C) & 1038; 0.42; 3494; $1.26\times10^{-3}$ (SI) & \vt{8} \\
+Hydraulics & $K(\infty)$, $K_{minor}$, $k_s$ & 1.25, 1.5, 0 \A & \vt{8} \\
+ & $\eta_{pump}$ & 0.5 \A & \nw{no source} \\
+Flags & $\bar u_{max}$; $s_{max}$; plot cap & 3\,m/s; 5\,mm; 50\,kPa \A & \nw{C4; [L9] for $\bar u$} \\
+Options & friction model; Lévêque shape factor & Darcy--Weisbach (default) or M--Y; off & \vt{5}, \vo{5}; \vo{4} \\
+Optimizer & $\Delta T_m^*$; limits; grids; $Gz_{min}$; $\dot V$ range & 10\,K; Sec.~8; Sec.~8; 100; 2--20\,L/min & \nw{def.}; $Gz_{min}$: \vt{4} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%% ============================================================================================
+\section{Verification\fns{regressionV2, unitTests, modelChecks, checkPick, checkRestrictedOptimizer}}
+\begin{gather*}
+e=\frac{y_{model}-y_{ref}}{y_{ref}},\qquad \text{pass}\iff|e|\le0.005 \tsrc{\vt{9}}\\
+|e|\le0.01\qquad\text{(TGP 2400 bulk model vs.\ measured)} \tsrc{\nw{def.}; values: \tg{8}}
+\end{gather*}
+\begin{itemize}
+\item Regression: the 32 values of v2 \S9 (TSC, $q=100$\,W, regression TIM) \isrc{\vt{9}}.
+\item Unit tests: $R_{via}$, $R_{FR4}$, $R_{sold}$ and $R_{PCB}$ (unfilled, filled) \isrc{\vt{9}}; $R''$ and $R_{TIM}$ of TGP 3000, Sil-Pad 800 and Hi-Flow 300P at $A_{TIM}=1.2406$\,cm$^2$ \isrc{\tg{8}}.
+\end{itemize}
+Model checks (each calls \f{error()} on failure):
+\begin{enumerate}[label=(\alph*), leftmargin=1.6em]
+\item Lee limits at $Bi=10^{\pm8}$: $\Phi\to\tanh(\lambda\tau)$ and $\Phi\to\coth(\lambda\tau)$, with $|e|\le10^{-6}$ \isrc{\vt{3.4}}.
+\item $Nu_{fd}(1)=3.61$ and $Nu_{fd}(0)=8.235$ \isrc{\vt{4}}; $(fRe)_D(1)=56.91$ \isrc{\nw{[L3] [L4]}}.
+\item Continuity: $\max_y\left|y(D_h^+)/y(D_h^-)-1\right|\le0.02$ for $y\in\{h_{eff},\Delta P,\Reff\}$, with $D_h^\pm=D_h(Re;N,H)\,(1\pm10^{-4})$ at $(N,Re)=(20,2300)$ and $(8,4000)$ \isrc{\nw{def.; tests C2 and C3}}.
+\item Energy: $\dot mc_p(T_{out}-T_{in})=N_{dev}\,q$ to $10^{-9}$ \isrc{\vt{6}}; $R_{plate}$ vs.\ its small-$NTU$ form to 1\,\% \isrc{\vo{4}}.
+\item Channels-only $\Delta P$: 1082\,Pa (Darcy--Weisbach) and 1028\,Pa (M--Y), to 0.5\,\% \isrc{\vt{9}}.
+\item v1 spot check: $A_{case}=(10.2\ \text{mm})^2$, M--Y, $N=30$, $w=1$\,mm give $R_{rest}=0.425$\,K/W and $\Delta P=4.55$\,kPa, to 1\,\% \isrc{\nw{internal hand calculation}; inputs: \vo{8}}.
+\end{enumerate}
+\begin{itemize}
+\item Consistency: the sweep's $R_{rest}$ at $(N,D_h)=(20,\,20/7\ \text{mm})$ equals the regression point to $10^{-9}$ \isrc{\nw{def.}}.
+\item Optimizer checks \isrc{\nw{def.}}:
+\begin{itemize}
+\item the search restricted to the v2 sweep ($t_w\ge0.5$\,mm only, $H=5$\,mm, $t_b=3$\,mm, Al) reproduces the Sec.~7 best-geometry table to $10^{-9}$;
+\item every pick satisfies $|\Reff-R_{up}-R_{rest}|\le10^{-9}R_{rest}$, every limit and budget, $Gz\ge100$ (validity picks), and $R_{1D}+R_{sp}\le\min_{2001\text{-point }t_b\text{ scan}}+10^{-7}$;
+\item the fronts are monotone.
+\end{itemize}
+\end{itemize}
+
+%% ============================================================================================
+\section{Traceability}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{2.4cm}@{}}
+\toprule
+v2 section & Status in \f{coldPlateStudy.m} & This document \\
+\midrule
+\S1 Backbone & implemented & Secs.~1, 6 \\
+\S2 Heat source & $q$ as an input: implemented (xlsx). Consistency loop and $G$: not implemented & Sec.~2 \\
+\S3.1 Package & implemented & Sec.~3.1 \\
+\S3.2 PCB & implemented; IMS dielectric values \A & Sec.~3.2 \\
+\S3.3 TIM & superseded by \f{tim\_grid.tex}; $A_{TIM}$ and $\phi_{TIM}$ kept & Secs.~3.3, 6 \\
+\S3.4 Base & implemented; $W_{cp}=N_{ch}(w+t_w)$ used with $W_{cp}$ fixed (C1) & Secs.~3.4, 4.1 \\
+\S4 Convection & implemented; device $Nu$ modified (C2) & Sec.~4 \\
+\S5 Pressure drop & implemented; transitional $f_D$ modified (C3); M--Y option from v1 & Sec.~5 \\
+\S6 Assembly, outputs & implemented, except the $q_{max}\to I_{pk}$ mapping & Secs.~6, 7 \\
+\S7 Extensions & not implemented & Sec.~9 \\
+\S8 Inputs & implemented & Sec.~10 \\
+\S9 Regression & implemented (0.5\,\%) & Sec.~11 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Departures from v2} (documented in the script header; none changes a regression value):
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.9cm}@{}}
+\toprule
+ & v2 form & Script form & Equal to v2 when \\
+\midrule
+C1 & $W_{cp}=N_{ch}(w+t_w)$, $t_w$ fixed & $t_w=W_{cp}/N_{ch}-w$, $W_{cp}$ fixed & baseline ($W_{cp}=60$\,mm) \\
+C2 & $h_N=S_N\bar h$ (laminar); $S=1$ otherwise & $Nu_{dev,lam}=\max(S_NNu_{Lev},Nu_{fd})$; device value in the transitional blend & $Re\ge4000$, or $Re<2300$ with $S_NNu_{Lev}\ge Nu_{fd}$ \\
+C3 & $f_D=\max(f_{D,lam},f_{D,turb})$ (transitional) & $(1-\gamma)\,f_{D,lam}(2300)+\gamma\,f_{D,turb}(4000)$ & $Re<2300$ or $Re\ge4000$ \\
+C4 & --- & guards: infeasible walls skipped; $Gz$, $\bar u$, $s$ flags; 50\,kPa plot cap & no v2 counterpart \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+%% ============================================================================================
+\section*{References}
+\footnotesize
+\textbf{Project documents.} \f{cold\_plate\_pipeline\_v2.tex} (rev.~2, Nov.~2026); \f{cold\_plate\_pipeline.tex} (v1, Nov.~2026); \f{tim\_grid.tex} (data as of Nov.~18, 2026); \f{Power loss.xlsx} (H.~Nguyen, Simulink inverter model, Nov.~18, 2026).
+
+\textbf{External sources for items tagged \textcolor{cNew}{new}} (each DOI and URL resolved on Nov.~30, 2026; the bracket at the end of each entry says what was checked against the source):
+\begin{enumerate}[label={[L\arabic*]}, leftmargin=2.4em, itemsep=0.5pt]
+\item S.\,W. Churchill, R. Usagi, ``A general expression for the correlation of rates of transfer and other phenomena,'' \emph{AIChE J.} 18(6), 1121--1128, 1972. \doi{10.1002/aic.690180606}. \emph{[Checked: abstract, the asymptotic blend $y^n=y_0^n+y_\infty^n$.]}
+\item Y.\,S. Muzychka, M.\,M. Yovanovich, ``Laminar forced convection heat transfer in the combined entry region of non-circular ducts,'' \emph{J. Heat Transfer} 126(1), 54--61, 2004. \doi{10.1115/1.1643752}. Authors' copy: \url{https://www.mhtlab.uwaterloo.ca/pdf_papers/mhtl04-22.pdf} \emph{[Checked: full text; Eq.~45 blends the Lévêque-type and fully developed terms with exponent 5, then a flat-plate term.]}
+\item R.\,K. Shah, A.\,L. London, \emph{Laminar Flow Forced Convection in Ducts}, Advances in Heat Transfer, Suppl.~1, Academic Press, 1978. ISBN 978-0-12-020051-1, \doi{10.1016/C2013-0-06152-X}. Precursor: R.\,K. Shah, A.\,L. London, Stanford Univ. Tech. Rep.~75, 1971 (DTIC AD0736260), Table~13. \emph{[Checked: square duct $fRe=14.227$ (Fanning; Darcy 56.91), $Nu_{H1}=3.608$, via the 1971 report. Not checked: the thermal-entrance monotonicity statement.]}
+\item T.\,L. Bergman, A.\,S. Lavine, F.\,P. Incropera, D.\,P. DeWitt, \emph{Fundamentals of Heat and Mass Transfer}, 7th ed., Wiley, 2011, ISBN 978-0-470-50197-9. \emph{[Checked via a reproduction of Table~8.1: square duct $Nu=3.61$ (uniform $q''$), $f\,Re_{D_h}=57$; edition of the reproduction not stated.]}
+\item V. Gnielinski, ``On heat transfer in tubes,'' \emph{Int. J. Heat Mass Transfer} 63, 134--140, 2013, \doi{10.1016/j.ijheatmasstransfer.2013.04.015}; corrigendum 81, 638, 2015, \doi{10.1016/j.ijheatmasstransfer.2014.10.063}. M. Everts, J.\,P. Meyer, ``Heat transfer of developing and fully developed flow in smooth horizontal tubes in the transitional flow regime,'' \emph{Int. J. Heat Mass Transfer} 117, 1331--1351, 2018, \doi{10.1016/j.ijheatmasstransfer.2017.10.071}. \emph{[Checked: abstract and Everts \& Meyer, linear $Nu$ interpolation between $Re=2300$ and 4000. Not checked: full text, corrigendum.]}
+\item L.\,A. Rossman, H. Woo, M. Tryby, F. Shang, R. Janke, T. Haxton, \emph{EPANET 2.2 User Manual}, EPA/600/R-20/133, U.S. EPA, 2020, \S3.1 and Ch.~12 (Dunlop, 1991). \url{https://cfpub.epa.gov/si/si_public_record_Report.cfm?dirEntryId=348882&Lab=CESER} \emph{[Checked: cubic interpolation of the Moody diagram for $2000<Re<4000$.]}
+\item Protolabs Network (Hubs), ``How to design parts for CNC machining,'' accessed Nov.~30, 2026. \url{https://www.hubs.com/knowledge-base/how-design-parts-cnc-machining/} \emph{[Checked: walls 0.8\,mm recommended, 0.5\,mm feasible (metals); cavity depth $4\times$ width recommended; beyond $6\times$ tool diameter is deep, up to 30:1 with specialized tooling.]}
+\item Henkel (Bergquist), \emph{Selection Guide: Thermal Management for LED Applications}, Feb.~2019, p.~2, ``Anatomy of a Thermal Clad board.'' \url{https://dm.henkel-dam.com/is/content/henkel/14919_Bergquist_LED_Thermal_Solutions_v4_LRpdf} \emph{[Checked: HT-04503 dielectric 3\,mil (76\,$\mu$m), 2.2\,W/(m\,K) (extended ASTM D5470). No standalone HT-04503 data sheet was found.]}
+\item J.\,A. Worden, R.\,L. Zehr, ``Consideration of fluid velocity effects in the design and development of aluminum cooling system components for heavy duty diesel engines,'' SAE Tech. Paper 1999-01-0128, 1999, \doi{10.4271/1999-01-0128}. A. Deshpande, E. Voirin, ``Flow induced corrosion in 6061-T6 aluminum pipes in de-ionized water environments,'' arXiv:2311.17832, 2023 (FERMILAB-PUB-23-289-AD-PPD). \emph{[Checked: SAE abstract, critical-velocity concept, no number; arXiv, minimal erosion at 8\,ft/s, 85\,\textdegree F, deionized water.]}
+\item Y.\,Y. Haimes, L.\,S. Lasdon, D.\,A. Wismer, ``On a bicriterion formulation of the problems of integrated system identification and system optimization,'' \emph{IEEE Trans. Syst. Man Cybern.} SMC-1(3), 296--297, 1971, \doi{10.1109/TSMC.1971.4308298}. \emph{[Checked: standard citation for the $\varepsilon$-constraint method. Full text not read.]}
+\item H.\,T. Kung, F. Luccio, F.\,P. Preparata, ``On finding the maxima of a set of vectors,'' \emph{J. ACM} 22(4), 469--476, 1975, \doi{10.1145/321906.321910}. \emph{[Checked: citation only. Full text not read.]}
+\item K. Miettinen, \emph{Nonlinear Multiobjective Optimization}, Kluwer, 1999 (Springer lists 1998), Ch.~2.2 (Pareto optimality), \doi{10.1007/978-1-4615-5563-6}. \emph{[Checked: contents. Definition text not read.]}
+\item J. Nocedal, S.\,J. Wright, \emph{Numerical Optimization}, 2nd ed., Springer, 2006, \doi{10.1007/978-0-387-40065-5}. \emph{[Checked: Ch.~17 penalty methods, pp.~497--528; Ch.~18 SQP, pp.~529--562.]}
+\item MathWorks documentation, accessed Nov.~30, 2026: \url{https://www.mathworks.com/help/optim/ug/fmincon.html}, \url{https://www.mathworks.com/help/matlab/ref/fminbnd.html}, \url{https://www.mathworks.com/help/matlab/ref/fminsearch.html}. R.\,P. Brent, \emph{Algorithms for Minimization without Derivatives}, Prentice-Hall, 1973. J.\,C. Lagarias, J.\,A. Reeds, M.\,H. Wright, P.\,E. Wright, \emph{SIAM J. Optim.} 9(1), 112--147, 1998, \doi{10.1137/S1052623496303470}. \emph{[Checked: \f{fmincon} \f{sqp}; \f{fminbnd} uses golden-section search with parabolic interpolation; \f{fminsearch} uses the Lagarias et al.\ simplex method.]}
+\item M.\,J. Box, ``A comparison of several current optimization methods, and the use of transformations in constrained problems,'' \emph{Computer J.} 9(1), 67--77, 1966, \doi{10.1093/comjnl/9.1.67}. \emph{[Checked: abstract, transformations that remove certain inequality constraints such as bounds. Specific mappings not read.]}
+\end{enumerate}
+\textbf{Literature cited by the three documents} (for items tagged v2, TIM or v1): Lee, Song, Au, Moran (1995); Gnielinski (1976); Petukhov (1970); Haaland (1983); Colebrook (1939); Shah \& London (1978); Bergman et al.; Muzychka \& Yovanovich (2004); NREL (2018); JEDEC JESD51-14; ASTM D5470; Infineon IMDQ65R007M2H and IMBG65R007M2H datasheets; Bergquist/Henkel TIM data sheets (see \f{tim\_grid.tex}).
+
+\end{document}
