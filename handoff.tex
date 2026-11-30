@@ -1,0 +1,247 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.55in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+% Vector glyphs instead of the bitmap TS1 font. Set at the very end of \begin{document}: hyperref
+% re-declares \textmu and \textdegree for PDF strings, which silently undoes an earlier \renewcommand.
+\AddToHook{begindocument/end}{%
+  \renewcommand{\textdegree}{\ensuremath{^\circ}}%
+  \renewcommand{\textmu}{\ensuremath{\mu}}%
+  \renewcommand{\S}{\ensuremath{\mathsection}}}
+\titleformat*{\section}{\large\bfseries}
+\titleformat*{\subsection}{\normalsize\bfseries}
+\titlespacing*{\section}{0pt}{1.1ex}{0.4ex}
+\titlespacing*{\subsection}{0pt}{0.8ex}{0.25ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\setlist{itemsep=0.3pt,topsep=1pt,leftmargin=1.2em}
+\setlist[itemize,1]{label=$\bullet$}               % math bullet (the text bullet pulls in a bitmap TS1 font)
+\newcommand{\f}[1]{\texttt{#1}}
+\newcommand{\Reff}{R_{\mathrm{eff}}}
+\renewcommand{\arraystretch}{1.05}
+\setlength{\emergencystretch}{3em}                % lets lines with long \texttt words break
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Cold Plate Study: Handoff Notes}\\[2pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic), Prof.~V.~Bahadur\\
+State as of November 29, 2026 \quad$\bullet$\quad report due December 7, 2026}
+\end{center}
+\small
+
+\section{Where things are}
+\begin{itemize}
+\item \textbf{Active repo:} \f{project/cold\_plate\_study\_git/} (GitHub, branch \f{main}). Commits: \f{7103b03} initial; \f{6db7ffd} pipeline v2; \f{03570c3} v2 outputs; \f{c8a981f} 1200\,RPM optimizer. The user commits through GitHub Desktop; Claude only drafts the summary and description text when asked.
+\item \textbf{Repo contents:}
+  \begin{itemize}
+  \item \f{coldPlateStudy.m}: the single standalone script (pipeline v2 plus the Sec.~7 optimizer), with local functions at the end;
+  \item \f{figures/} (Figures 1--10) and \f{results/} (CSVs and \f{coldPlateStudy.mat});
+  \item \f{v1/}: the archived pipeline-v1 study, which still runs;
+  \item the spec documents \f{cold\_plate\_pipeline.tex} (v1), \f{cold\_plate\_pipeline\_v2.tex} and \f{tim\_grid.tex} (sourced TIM catalog), each with its PDF;
+  \item \f{README.md} and this file.
+  \end{itemize}
+\item \textbf{Other folders:}
+  \begin{itemize}
+  \item \f{project/cold\_plate\_study/}: an older non-git copy of v2 without the optimizer. It is stale; do not edit it.
+  \item \f{GUI 11\_4\_26/} and \f{GUI 11\_10\_26/}: the App Designer GUI (\f{project\_app.mlapp} plus helpers). Untouched; known bugs are listed in \S8.
+  \item Project root: the proposal, course rules and \f{Equations\_pipeline.pdf} (older notes).
+  \end{itemize}
+\item \textbf{Simulink losses:} hard-coded in \f{operatingPoints()}; the source is \f{Power loss.xlsx} (from H.~Nguyen) in the user's Downloads folder.
+\item \textbf{Environment:} Windows 11; MATLAB R2025b with the Optimization and Global Optimization toolboxes (the \f{.mlapp} was saved in R2024b); MiKTeX (\f{pdflatex}); Python 3.14 without numpy, pandas or openpyxl, so the \f{.xlsx} was read by unzipping its XML; no Node. The project path contains ``\textmu'', so use \f{-sd}.
+\item \textbf{Run:} \f{matlab -sd "<repo path>" -batch "coldPlateStudy"} (about 65\,s), or \f{>> coldPlateStudy} inside MATLAB. Every run rewrites \f{figures/} and \f{results/}. PNG timestamps change even when the pixels do not, so Figures 1--6 show as ``modified'' in git.
+\end{itemize}
+
+\section{Decisions made by the user (do not re-litigate)}
+\begin{itemize}
+\item \textbf{v1 (Nov 17):} at most 3 swept variables, as a standalone \f{.m} script with no GUI work. Rectangular channels with the depth fixed; $D_h$ sets the width.
+\item \textbf{v2 (Nov 18):}
+  \begin{itemize}
+  \item The two Simulink columns are \emph{operating points}, and both apply to both packages (same die).
+  \item $q$ is fixed and independent of $T_j$: the v2 \S2 $R_{DS(on)}$ consistency loop and the $G$ check are omitted. This is stated as a report limitation.
+  \item The sweeps are architecture cases, the $N_{ch}\times D_h$ map and the TIM grid from \f{tim\_grid.tex}.
+  \end{itemize}
+\item \textbf{Optimizer (Nov 29):}
+  \begin{itemize}
+  \item Scope: the 1200\,RPM case only, with Figures 1--6 kept unchanged.
+  \item Free variables: $N_{ch}$, $w$, $H$, $t_b$ and the plate material (Al/Cu).
+  \item Machined limits [A]: walls and widths $\ge$0.5\,mm, depth $\le$10\,mm, depth/width $\le$10, base 2--10\,mm.
+  \item Output: a Pareto front plus the ``10\,K pick'' (lowest $\Delta P$ with $T_j\le165$\,\textdegree C), with the flow fixed at 10\,L/min until the pump step.
+  \end{itemize}
+\item \textbf{200\,RPM:} out of scope, because no steady-state solution exists (\S5).
+\item \textbf{Next:} the user will provide pump datasheets for a discrete pump selection (\S8).
+\end{itemize}
+
+\section{Model (pipeline v2 + tim\_grid), as implemented}
+$T_j=T_{in}+q\,\Reff$, \ $\Reff=R_{jc}+R_{PCB}+R_{TIM}+R_{1D}+R_{sp}+R_{conv}+R_{cal}$, for the last of $N_{dev}=6$ devices in a row along the flow. $R_{PCB}=0$ for TSC.
+
+\begin{itemize}
+\item \textbf{Packages:} both use the same 7\,m$\Omega$ CoolSiC die, neither package is isolated (the tab is the drain), and $T_{j,max}=175$\,\textdegree C.
+  \begin{itemize}
+  \item TSC = IMDQ65R007M2H (Q-DPAK): $R_{jc}=0.16$\,K/W, $A_{case}=12.01\times10.33$\,mm.
+  \item BSC = IMBG65R007M2H (TO-263-7): $R_{jc}=0.19$\,K/W, $A_{pad}=9.5\times6.0$\,mm [A].
+  \end{itemize}
+\item \textbf{PCB (BSC only):} $R_{PCB}=R_{sold}+(R_{via}^{-1}+R_{FR4}^{-1})^{-1}$, with 54 vias of 0.30\,mm, 25\,$\mu$m plating and a 1.6\,mm board. FR-4 with unfilled vias gives 3.42\,K/W, filled vias 1.09\,K/W. IMS gives 0.82\,K/W, with a 100\,$\mu$m, 2.2\,W/m-K dielectric [A] that replaces the via block.
+\item \textbf{TIM} (\f{tim\_grid.tex}): $R_{TIM}=R''/A_{TIM}$, with $A_{TIM}=A_{case}$ for TSC and $A_{pad}$ for BSC.
+  \begin{itemize}
+  \item Laminated products (\f{imp} mode) interpolate the measured impedance at the clamp pressure, 50\,psi by default [A].
+  \item Gap pads (\f{bulk} mode) use $R''=t_0(1-\delta)/k+R''_c$, with $R''_c=1.0$\,K\,cm$^2$/W.
+  \item Admissibility: TSC on one rigid plate takes compliant gap pads only (rows 7--11). TSC with per-device clamping and every BSC board take all 11 rows; IMS uses the insulating catalog, which is conservative.
+  \item Best row overall: Hi-Flow 300P 1.0\,mil at 50\,psi, 0.774\,K\,cm$^2$/W, giving 0.624\,K/W on TSC and 1.358\,K/W on BSC.
+  \item Best compliant row: TGP~3000, 0.381\,mm, 20\,\% (1.625\,K/W on TSC). Reference row: TGP~3000, 0.508\,mm, 30\,\% (1.76\,K/W). THF~500 is flagged ``may not reflow'' ($T_{pc}=T_{in}$).
+  \end{itemize}
+\item \textbf{Plate and coolant:} 60$\times$150\,mm 6061 Al ($k=167$\,W/m-K), base $t_b=3$\,mm. Baseline channels: 20 channels, $2\times5$\,mm. Coolant: 50/50 WEG at $T_{in}=65$\,\textdegree C and 10\,L/min ($\rho$ 1038\,kg/m$^3$, $k$ 0.42\,W/m-K, $c_p$ 3494\,J/kg-K, $\mu$ 1.26\,mPa\,s).
+\item \textbf{Convection:} $Re=4\dot m/(\mu N_{ch}P)$.
+  \begin{itemize}
+  \item Laminar: $\overline{Nu}=\max(1.95\,Gz^{1/3},Nu_{fd})$ (Shah--London $Nu_{fd}$). For the last device, $Nu_N=\max(S_6\cdot1.95\,Gz^{1/3},Nu_{fd})$ with $S_6=0.687$.
+  \item Turbulent: Gnielinski with an entrance factor. Transitional (2300--4000): a linear blend.
+  \item The walls are treated as fins to get $h_{eff}$. Base: Lee (1995) spreading plus $t_b/(k A_p)$, with $A_p=15$\,cm$^2$. Caloric: $R_{cal}=(N_{dev}-\tfrac12)/(\dot m c_p)$.
+  \end{itemize}
+\item \textbf{Pressure drop:} $\Delta P=(f_D L/D_h+K_\infty+K_{minor})\rho\bar u^2/2$, with $K_\infty=1.25$ and $K_{minor}=1.5$. Laminar $f_D=(fRe)_D/Re$; turbulent uses Haaland ($k_s=0$). Muzychka--Yovanovich is available as an option.
+\item \textbf{Deliberate deviations from the spec} (none changes a regression value):
+  \begin{itemize}
+  \item C1: the plate width is fixed, so $t_w=W_{cp}/N_{ch}-w$.
+  \item C2: the last-device $Nu$ is continuous. The spec's rule makes $h_N$ jump about 40\,\% at $Re=2300$.
+  \item C3: transitional friction is blended. The spec's ``max'' rule steps $\Delta P$ by 9--24\,\%.
+  \item C4: guards and flags: $t_w<0.5$\,mm, $Gz<100$, $\bar u>3$\,m/s, pitch $>5$\,mm, and $\Delta P>50$\,kPa greyed out.
+  \end{itemize}
+\item \textbf{Loads} (400\,V bus, 180\,N\,m listed, 26\,in wheel; total over 6 switches):
+  \begin{itemize}
+  \item 1200\,RPM (92.8\,mph): 544.1\,W, or 90.68\,W per device, so $\Reff\le1.213$\,K/W is needed.
+  \item 200\,RPM (15.5\,mph): 1265\,W, or 210.83\,W per device, so $\Reff\le0.522$\,K/W is needed.
+  \end{itemize}
+\end{itemize}
+
+\section{Code map: \f{coldPlateStudy.m}}
+{\small
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}X@{}}
+\toprule
+Section & Contents and key functions \\
+\midrule
+0 Settings & \f{S} (sweep grids, $\Delta P$ budgets 2/5/10/20\,kPa, 50\,kPa plot cap) and \f{S.opt} (operating point, margin, limits, materials, search grid, Gz$_{min}$, \f{useFmincon}, system-curve flows) \\
+1 Inputs & \f{baselineInputs}, \f{applyArch}, \f{packageData}, \f{pcbInputs}, \f{operatingPoints}, \f{configurations} (5 cases), \f{timCatalog} and \f{timRpp} (9 products), \f{timGridRows} (11 rows) \\
+2--3 Checks & \f{regressionV2} (32 values of v2 \S9), \f{unitTests} (PCB and TIM), \f{modelChecks} (Lee and duct limits, continuity at $Re$ 2300/4000, energy balance, $R_{plate}$, DW 1082 vs.\ M--Y 1028\,Pa, v1 spot check) \\
+Model core & \f{coldPlateModel(p)} $\to$ \f{channelGeometry}, \f{channelFlowNu}, \f{finEfficiency}, \f{pressureDrop}, \f{pcbResistance}, \f{thermalStack}, \f{spreadingLee}. It accepts any \f{p.Nch}, \f{w}, \f{H}, \f{tb}, \f{kcp}, \f{Vdot} \\
+4 Sweep & \f{runGeometrySweep}: $N_{ch}$ 4--60 $\times$ 61 values of $D_h$ (0.75--5\,mm) at $H=5$, $t_b=3$\,mm, per architecture \\
+5--6 Cases, TIM & \f{runCases}, \f{architectureComparison}, \f{bestGeometryTable}, \f{timGridResults}, \f{timSensitivity} \\
+7 Optimizer & \f{runOptimization} $\to$ \f{designSearch} (59$\times$60$\times$19 grid; exact best $t_b$ per geometry via \f{optimalBase}/\f{fminbnd}), \f{paretoIndices}, \f{frontPicks}, \f{refinePick} (\f{fmincon} sqp, or a \f{fminsearch} fallback, at $N^*\pm1$), \f{checkPick}, \f{checkRestrictedOptimizer}, \f{allConfigurations}, \f{showcaseDesigns} (system curves 2--20\,L/min) \\
+8--9 Figures, save & Fig.~1 resistance breakdown by architecture; 2 $T_j$ vs.\ $q$; 3 $q_{max}$ per TIM row; 4 TIM sensitivity; 5 TSC $q_{max}$ map; 6 $T_j$ vs.\ pumping power; 7 Pareto fronts; 8 design variables along the front; 9 optimized breakdown; 10 system curves. CSVs: \f{regression\_v2}, \f{unit\_tests}, \f{cases}, \f{architecture\_comparison}, \f{best\_geometry}, \f{tim\_grid\_rows}, \f{tim\_grid\_results}, \f{tim\_sensitivity}, \f{sweep\_full}, \f{optimized\_front}, \f{optimized\_picks}, \f{optimized\_all\_configs}, \f{system\_curves}; \f{.mat} (includes \f{Opt}) \\
+\bottomrule
+\end{tabularx}}
+
+\textbf{Verification status (all PASS; the script calls \f{error()} on any failure):}
+\begin{itemize}
+\item v2 \S9: largest error 0.34\,\%.
+\item PCB and TIM unit tests: largest error 0.36\,\%. TGP~2400 bulk model vs.\ measured: within 0.71\,\%.
+\item The restricted optimizer reproduces \f{best\_geometry.csv} exactly.
+\item All 24 picks re-evaluate correctly, meet every limit, and have the optimal $t_b$ (checked against a dense scan).
+\item The \f{fminsearch} fallback is within 0.1\,K of \f{fmincon}.
+\item An independent Python reimplementation, used as a probe, matched every result.
+\end{itemize}
+
+\section{Results}
+{\small
+\begin{tabular}{@{}lllrrr@{}}
+\toprule
+\multicolumn{6}{@{}l}{\textbf{Baseline channels} (20$\times$2$\times$5\,mm, Al, $t_b$ 3\,mm, 1.62\,kPa), best admissible TIM} \\
+Configuration & TIM & $R_{TIM}$ [K/W] & $\Reff$ [K/W] & $T_j$ @1200 [\textdegree C] & $q_{max}$ [W] \\
+\midrule
+TSC, rigid plate & TGP 3000, 0.381\,mm & 1.625 & 2.251 & 269.2 & 48.9 \\
+TSC, per-device clamping & Hi-Flow 300P 1.0\,mil & 0.624 & 1.251 & 178.4 & 88.0 \\
+BSC, FR-4 unfilled / filled / IMS & Hi-Flow 300P 1.0\,mil & 1.358 & 5.61 / 3.27 / 3.01 & $\ge$338 & 19.6 / 33.6 / 36.6 \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\begin{tabular}{@{}llrrrl@{}}
+\toprule
+\multicolumn{6}{@{}l}{\textbf{TSC clamped + Hi-Flow 300P, 1200\,RPM, 10\,L/min}} \\
+Design space & Pick & $\Delta P$ [kPa] & $T_j$ [\textdegree C] & Margin [K] & Design ($N_{ch}$, $w\times H$, $t_b$) \\
+\midrule
+v2 sweep ($H$ 5, $t_b$ 3, Al) & best $\le$2 / $\le$20\,kPa & 2.0 / 18.6 & 173.7 / 162.3 & 1.3 / 12.7 & 31 / 60 ch., $D_h$ 2.17 / 0.80\,mm \\
+Optimized, Al & best $\le$2\,kPa & 2.00 & 164.5 & 10.5 & 42, 0.88$\times$8.8\,mm, 7.0\,mm \\
+Optimized, Al & 10\,K pick & 1.42 & 165.0 & 10.0 & 41, 0.96$\times$9.6\,mm, 7.1\,mm \\
+Optimized, Al & best (all limits bind) & 12.5 & 162.2 & 12.8 & 60, 0.50$\times$5.0\,mm, 5.8\,mm \\
+Optimized, Cu & 10\,K pick & 0.19 & 165.0 & 10.0 & 12, 4.42$\times$10.0\,mm, 8.3\,mm \\
+Optimized, Cu & best & 12.5 & 149.0 & 26.0 & 60, 0.50$\times$5.0\,mm, 7.2\,mm \\
+Al, only $Gz\ge100$ & 10\,K pick / best & 2.89 / 49.7 & 165.0 / 162.2 & 10.0 / 12.8 & margins about 1\,K lower at equal $\Delta P$ \\
+\bottomrule
+\end{tabular}}
+
+\begin{itemize}
+\item \textbf{Other configurations are not rescued by optimization.} Their best achievable $q_{max}$ (Cu, $\Delta P\le50$\,kPa) is 57.1\,W for TSC on a rigid plate, 21.3 / 38.8\,W for BSC on FR-4 (unfilled / filled vias) and 42.8\,W for BSC on IMS. None reaches 90.7\,W.
+\item \textbf{200\,RPM is infeasible in steady state.} The best $\Reff$ (Cu, optimized) is 0.927\,K/W against 0.522 needed. $R_{jc}+R_{TIM}$ alone is already 0.784\,K/W, so no channel design or pump can fix it; it would take $T_{in}\approx-50$\,\textdegree C.
+\item \textbf{The 200\,RPM input looks suspicious.} 1265\,W at 200\,RPM vs.\ 544\,W at 1200\,RPM, both at 180\,N\,m, is unexpected, and the sheet lists torque in one column only. Ask H.~Nguyen to confirm.
+\end{itemize}
+
+\section{Takeaways}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Insulation drives everything.} Both packages' cooling tabs are live, so the TIM must be the HV insulator. The admissible TIMs are 1.3--7.5$\times$ more resistive than the v2 baseline TIM; a grease ($\sim$0.1--0.2\,K\,cm$^2$/W) would give $q_{max}\approx145$--155\,W.
+\item \textbf{TSC beats BSC by 2.4--4.5$\times$ in $q_{max}$.} BSC is dominated by the board (vias 1.1--3.4\,K/W) plus the TIM on the small pad area.
+\item \textbf{A rigid single plate on TSC is hopeless.} The height tolerance (0.2--0.3\,mm) forces roughly 1\,mm compliant pads, at 390--440\,\textdegree C. The only path is per-device clamping with a thin film-backed PCM (Hi-Flow 300P).
+\item \textbf{Geometry is a modest but decisive lever at 1200\,RPM.} The baseline at 178.4\,\textdegree C drops to 165\,\textdegree C at only 1.42\,kPa with the optimized Al plate. The gains come mostly from a thicker base (less spreading) and deeper channels; copper adds about 14\,K.
+\item \textbf{Base thickness has an interior optimum} of about 6--8\,mm, set by the trade between $R_{1D}$ and $R_{sp}$. It shrinks as $h_{eff}$ grows (higher Bi means less need to spread).
+\item \textbf{Manufacturing limits are the real constraint.} Depth/width = 10 and the 0.5\,mm walls and widths bind at nearly every optimum. Beyond 12.5\,kPa extra pressure buys nothing.
+\item \textbf{The flow rate matters for some picks} (Fig.~10). The Cu 10\,K pick holds its margin only at $\ge$10\,L/min, while the Al 5\,kPa pick is flow-tolerant. The optimized laminar designs sit at $Gz<100$, where the Lévêque correlation is least accurate; enforcing validity costs about 1\,K.
+\item \textbf{The TIM still dominates after optimization:} about 57\,\% of $\Reff$ for the Al 10\,K pick.
+\end{enumerate}
+
+\section{Lessons learned}
+\begin{itemize}
+\item \textbf{Modeling:}
+  \begin{itemize}
+  \item Spec discontinuities (the $S$ factor switching at $Re=2300$, the ``max'' friction rule) create false optima; blend them.
+  \item Hold the plate footprint fixed when sweeping the channel count.
+  \item The optimum sits on the bounds, so state every bound as an [A] assumption.
+  \item Always reproduce the spec's regression table, and keep the independent hand/Python checks.
+  \end{itemize}
+\item \textbf{MATLAB gotchas:}
+  \begin{multicols}{2}
+  \begin{itemize}
+  \item Overlay contours rescale \f{CLim}; set \f{clim} explicitly.
+  \item \f{yline} always draws over text; use \f{plot} for lines that labels must cover.
+  \item Multi-line tick labels need TeX \f{\symbol{92}newline}; a newline character splits one label into several.
+  \item Log axes need explicit \f{YTick}/\f{YTickLabel} to avoid $10^n$ labels.
+  \item Concatenating onto \f{struct([])} fails; accumulate in cell arrays.
+  \item No dot-indexing of function results; use a helper.
+  \item Vector-index orientation follows the source vector; \f{reshape}.
+  \item \f{clear} inside an App Designer \f{startupFcn} wipes \f{app}.
+  \end{itemize}
+  \end{multicols}
+\item \textbf{Working style the user expects:}
+  \begin{itemize}
+  \item Plan mode for large changes, with clarifying questions.
+  \item ``Don't edit / discuss only'' requests mean no file changes.
+  \item The user commits; give paste-ready commit text with an optional \f{Co-Authored-By} line.
+  \item Extend without changing existing figures and tables.
+  \item Visually check every figure: one hue for magnitudes, fixed category colors, no dual axes, no label collisions.
+  \end{itemize}
+\end{itemize}
+
+\section{Open items and next steps}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Pump selection (next; waiting on the user's pump datasheets).} The plan:
+  \begin{enumerate}[label=(\alph*), leftmargin=1.4em]
+  \item Encode each pump's $\Delta P(\dot V)$ and efficiency or power curve in a \f{pumpCurves()} table.
+  \item Define the rest-of-loop curve $\Delta P_{loop}(\dot V)$ (radiator, motor jacket, hoses). It needs data, or an assumed $K\dot V^2$ [A].
+  \item For each design $\times$ pump, solve $\Delta P_{pump}(\dot V)=\Delta P_{cp}(\dot V)+\Delta P_{loop}(\dot V)$ with \f{fzero}.
+  \item Evaluate $T_j$ at the operating flow with \f{coldPlateModel} (set \f{p.Vdot}).
+  \item Rank by margin or pump power, subject to $T_j\le165$\,\textdegree C.
+  \item Optionally re-run the optimizer with the operating flow inside the objective.
+  \end{enumerate}
+  Ready inputs: Fig.~10, \f{results/system\_curves.csv} and \f{optimized\_picks.csv}.
+\item \textbf{Optional later work:} a transient (datasheet $Z_{th}$) check of the 200\,RPM event; $q(T_j)$ feedback, if the Simulink model becomes available; the Muzychka--Yovanovich combined-entry $Nu$ for $Gz<100$; vendor confirmation of the TIM, IMS and package-area values; and a fix to the Fig.~4 right-panel title (Sil-Pad 800 has a fiberglass carrier, not a film).
+\item \textbf{GUI (deferred).} Lift the local functions into files, then fix:
+  \begin{itemize}
+  \item \f{calcThermResis.m}: the TIM area uses the cold-plate area; the spreading radii are swapped, which makes $R_{sp}$ negative; it uses the device thickness and $k$; \f{Rcp} has no thickness; \f{Rtot} omits $R_{jc}$, $R_{conv}$ and $R_{cal}$.
+  \item \f{calcHTC.m} uses $Nu=4.36$, has a Dittus--Boelter jump at 2300, and takes a velocity input. \f{calcTj.m} uses 25\,\textdegree C ambient as the reference.
+  \item \f{project\_app.mlapp}: \f{calcHTC\_Alt} is missing, \f{clear} sits in \f{startupFcn}, and the sweep UI is unwired.
+  \end{itemize}
+\item \textbf{Report:} due December 7 (8 pages suggested). Limitations to state: fixed $q$; steady state only; assumed (IMS, clamp pressure, limits) and typical (TIM) values; BSC TIM area = pad area; $q_{max}$ not mapped to phase current.
+\end{enumerate}
+
+\end{document}
