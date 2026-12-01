@@ -1,7 +1,9 @@
-%% coldPlateStudy.m  (pipeline v2)
+%% coldPlateStudy.m  (pipeline v2, 2 x 3 device cluster)
 % Liquid cold plate for a 650 V SiC MOSFET (ME 397 project): bottom-side-cooled
 % (BSC, IMBG65R007M2H, TO-263-7) vs. top-side-cooled (TSC, IMDQ65R007M2H, Q-DPAK).
-% Both packages carry the same die.
+% Both packages carry the same die. The six devices sit in the 2 x 3 cluster of the
+% power board (15.1 x 21.06 mm packages, 55 x 47 mm cluster); the cold plate covers
+% the cluster plus a 10 mm margin on every side.
 %
 % Specs implemented:
 %  - cold_plate_pipeline_v2.tex: network, PCB layer, Darcy-Weisbach pressure
@@ -11,16 +13,20 @@
 % Heat load: Simulink inverter losses (Power loss.xlsx), split evenly over the
 % 6 switches; see operatingPoints().
 %
-% Backbone (last device in the flow):
+% Backbone (hottest device of the cluster):
 %   T_j = T_in + q*R_eff
 %   R_eff = R_jc + R_PCB + R_TIM + R_1D + R_sp + R_conv + R_cal   (R_PCB = 0 for TSC)
+%   R_1D + R_sp + R_conv comes from one rectangular-plate spreading series for all
+%   six tabs (Muzychka, Culham & Yovanovich 2003), so R_sp includes heating by the
+%   neighboring devices.
 %
 % Limitation (by design): q does NOT depend on T_j. The v2 Sec. 2 consistency
 % loop (R_DS(on) rises 1.64x from 25 to 175 C) is omitted, because the
 % Simulink model is not available to re-evaluate. Real losses at a hot
 % junction would be higher.
 %
-% Deliberate changes vs. the .tex specs (none changes a regression value):
+% Deliberate changes vs. the .tex specs (C1-C4 change no v2 regression value; C5-C6
+% replace the v2 layout, so only the layout-independent v2 values are still tested):
 %  C1  Plate width W_cp is fixed. Wall thickness t_w = W_cp/N_ch - w, so
 %      adding channels does not also enlarge the plate.
 %  C2  The last-device Nusselt number is continuous: laminar
@@ -34,6 +40,16 @@
 %      - infeasible walls are skipped before the fin calculation;
 %      - low Gz, high velocity and coarse pitch are flagged;
 %      - designs with dP > 50 kPa are greyed out in the plots.
+%  C5  Layout: the 2 x 3 cluster of the power board replaces v2's single row of six
+%      devices along the flow. Plate = cluster + 10 mm margin on every side: 75 x 67 mm
+%      (2 rows of 3 along the flow) or 67 x 75 mm (3 rows of 2). Both orientations
+%      are evaluated; Figures 1-10 use the one with the lower baseline T_j.
+%  C6  Base spreading: Lee et al. (1995), one circular source per device strip, is
+%      replaced by the rectangular flux-channel series with multiple eccentric sources
+%      (Muzychka, Culham & Yovanovich, J. Electron. Packag. 125:178-185, 2003):
+%      - centroid temperature of each tab (v2's conservative center value);
+%      - uniform h_eff of the last row on the plate bottom (conservative upstream);
+%      - position factor over the last row's segment; coolant rise counted per row.
 %
 % Conventions:
 %  - [A] marks an assumed placeholder.
@@ -41,7 +57,8 @@
 %    and plotting.
 %
 % Sec. 7 (optimization, settings in S.opt) works at the 1200 RPM load, for TSC
-% with per-device clamping (the only configuration that can carry it).
+% with per-device clamping (the only configuration that can carry it), for each
+% flow orientation.
 %  - It searches channel count, width, depth, base thickness and plate
 %    material (Al/Cu) within machined-channel limits [A].
 %  - Outputs:
@@ -65,12 +82,19 @@ S.saveOutputs  = true;
 S.regTol       = 0.005;   % relative tolerance (0.5 %)
 
 % Channel geometry sweep (channel depth H fixed; D_h sets the width)
-S.Nch    = 4:60;                                     % number of channels [-]
+S.Nch    = 4:75;                                     % number of channels [-] (75 x 1 mm pitch fills the 75 mm plate)
 S.DhBase = 2*2e-3*5e-3/(2e-3 + 5e-3);                % baseline 2 x 5 mm channel: D_h = 20/7 mm
 S.Dh     = unique([logspace(log10(0.75e-3), log10(5e-3), 60), S.DhBase]);   % [m]
 
 S.dPbudgets = [2 5 10 20]*1e3;   % pressure-drop budgets for the summary tables [Pa]
 S.dPmaxPlot = 50e3;              % [A] designs above this dP are greyed out in the plots [Pa]
+
+% 2 x 3 device cluster of the power board and the plate around it (changes C5, C6)
+S.layout.outline = [15.1e-3 21.06e-3];  % package outline [m]: side along the 3-wide direction, side along the 2-wide direction
+S.layout.cluster = [55e-3 47e-3];       % cluster extent incl. gaps [m]: 3-wide direction, 2-wide direction
+S.layout.margin  = 10e-3;               % [A] plate margin around the cluster on every side [m]
+S.orientations   = [2 3];               % rows of devices along the flow: 2 (rows of 3) or 3 (rows of 2)
+S.modes          = 100;                 % Fourier modes per direction in the spreading series
 
 % Optimization at one operating point (Sec. 7)
 S.opt.enable    = true;
@@ -84,7 +108,7 @@ S.opt.lim.ARmax = 10;                % [A] machined: maximum depth/width
 S.opt.lim.tb    = [2e-3 10e-3];      % [A] base thickness range [m]
 S.opt.materials = table(["Al 6061-T6"; "Cu"], ["Al"; "Cu"], [167; 390], ...
     'VariableNames', {'name', 'short', 'k'});                       % plate materials [W/m-K]
-S.opt.grid.N    = 2:60;                                            % channel counts searched
+S.opt.grid.N    = 2:75;                                            % channel counts searched (machining limit on 75 mm)
 S.opt.grid.w    = logspace(log10(0.5e-3), log10(20e-3), 60);        % channel widths searched [m]
 S.opt.grid.H    = linspace(1e-3, 10e-3, 19);                       % channel depths searched [m]
 S.opt.GzMin     = 100;               % validity front: drop laminar designs below this Gz (Leveque range)
@@ -98,14 +122,14 @@ S.figDir = fullfile(S.here, 'figures');
 S.resDir = fullfile(S.here, 'results');
 
 %% 1) Inputs ---------------------------------------------------------------------
-p0   = baselineInputs();        % v2 Sec. 8: TSC on the 60 x 150 mm plate, regression TIM
+p0   = baselineInputs(S);       % TSC on the cluster plate (first orientation), regression TIM, q = 100 W
 ops  = operatingPoints();       % Simulink loads per device
 tcat = timCatalog();            % tim_grid.tex Sec. 8: 9 HV-insulating products
 rows = timGridRows(tcat);       % tim_grid.tex Sec. 6: 11 product/condition rows
 cfgs = configurations();        % 5 architecture / board / mounting cases
 iRef = find(rows.no == 10);     % reference TIM: TGP 3000, 0.508 mm, 30 % (tim_grid.tex Sec. 7)
 
-fprintf('Cold plate study, pipeline v2: T_in = %g C, %g L/min 50/50 WEG, T_j,max = %g C\n', ...
+fprintf('Cold plate study, pipeline v2 with a 2 x 3 device cluster: T_in = %g C, %g L/min 50/50 WEG, T_j,max = %g C\n', ...
     p0.Tin, p0.Vdot*60000, p0.Tjmax);
 fprintf('Simulink loads (total / 6 switches):\n');
 for j = 1:height(ops)
@@ -114,95 +138,82 @@ for j = 1:height(ops)
 end
 
 %% 2) Regression and unit tests ----------------------------------------------------
-r0 = coldPlateModel(p0);          % v2 Sec. 9 TSC baseline (q = 100 W, regression TIM)
-regTable = table();  unitTable = table();
+regTable = table();  unitTable = table();  sprTable = table();
 if S.doRegression
-    regTable  = regressionV2(r0, S.regTol);
-    unitTable = unitTests(p0, tcat, S.regTol);
+    regTable  = componentTestsV2(p0, S.regTol);   % v2 Sec. 9 values of the layout-independent parts
+    unitTable = unitTests(p0, tcat, S.regTol);    % R_PCB (v2 Sec. 9) and TIM catalog (tim_grid.tex Sec. 8)
+    sprTable  = spreadingTests();                 % spreading series vs. the paper's tables, Eq. 32, a limit
 end
 
-%% 3) Model checks ------------------------------------------------------------------
-if S.doChecks
-    modelChecks(p0, r0);
+%% 3) Each flow orientation: checks, sweep, cases, TIM grid, optimization ------------
+nO = numel(S.orientations);
+Rc = cell(nO, 1);
+for io = 1:nO
+    po = applyOrientation(p0, S.orientations(io), S);
+    fprintf('\n######## %s: plate %.0f x %.0f mm, %d baseline channels ########\n', po.layout.label, ...
+        po.Wcp*1e3, po.L*1e3, po.Nch);
+    Rc{io} = runOrientation(S, po, ops, tcat, rows, cfgs, iRef);
 end
+% Figures 1-10 use the orientation with the lower baseline T_j (TSC, per-device clamping, first load).
+TjBase = cellfun(@(r) r.Cases.Tj_C(r.Cases.configShort == "TSC clamped" & ...
+    r.Cases.timChoice == "best admissible" & r.Cases.op == ops.short(1)), Rc);
+[~, iBest] = min(TjBase);
+B = Rc{iBest};
+printOrientations(Rc, iBest, ops, S);
 
-%% 4) Geometry sweep (per architecture; the TIM and PCB add in series) ---------------
-tic;
-GT = runGeometrySweep(S, applyArch(p0, "TSC", "none"));
-GB = runGeometrySweep(S, applyArch(p0, "BSC", "FR4"));
-fprintf('\nGeometry sweep: %d geometries x 2 architectures; %d feasible; %.2f s\n', ...
-    numel(GT.feasible), nnz(GT.feasible), toc);
-iNb = find(S.Nch == p0.Nch);
-[~, iDb] = min(abs(S.Dh - S.DhBase));
-assert(abs(GT.Rrest(iNb, iDb) - r0.Rrest) <= 1e-9*r0.Rrest, 'coldPlateStudy:sweep', ...
-    'Sweep baseline point does not match the regression point.');
-
-%% 5) Architecture cases (baseline channels) -----------------------------------------
-Cases = runCases(p0, cfgs, rows, ops, iRef);
-Comp  = architectureComparison(Cases, cfgs, ops);
-BestG = bestGeometryTable(S, GT, GB, p0, cfgs, rows, ops, iNb, iDb);
-printCases(Cases, Comp, BestG, cfgs, ops, p0);
-
-%% 6) TIM grid -----------------------------------------------------------------------
-TimRes  = timGridResults(p0, cfgs, rows, ops);
-TimSens = timSensitivity(p0, tcat, ops);
-printTimSummary(TimRes, cfgs, rows, ops, p0);
-
-%% 7) Optimization at the 1200 RPM load ------------------------------------------------
-O = struct();
-if S.opt.enable
-    tic;
-    O = runOptimization(S, p0, cfgs, rows, ops, GT, BestG);
-    printOptimization(O, S, p0);
-    fprintf('Optimization: %.1f s\n', toc);
-end
-
-%% 8) Figures --------------------------------------------------------------------
+%% 4) Figures (the better orientation; Figure 11 shows both) ------------------------
 figs = gobjects(0);
 if S.makeFigures
     C = vizStyle();
-    figs(end+1) = plotArchitectureBreakdown(Cases, rows, ops, p0, C);
-    figs(end+1) = plotTjVsQ(Cases, cfgs, ops, p0, C);
-    figs(end+1) = plotTimCatalog(TimRes, rows, ops, p0, C);
-    figs(end+1) = plotTimSensitivity(TimSens, rows, ops, p0, C);
-    figs(end+1) = plotGeometryMap(S, GT, rows, ops, p0, C);
-    figs(end+1) = plotTradeoff(S, GT, rows, ops, p0, C);
+    figs(end+1) = plotArchitectureBreakdown(B.Cases, rows, ops, B.p0, C);
+    figs(end+1) = plotTjVsQ(B.Cases, cfgs, ops, B.p0, C);
+    figs(end+1) = plotTimCatalog(B.TimRes, rows, ops, B.p0, C);
+    figs(end+1) = plotTimSensitivity(B.TimSens, rows, ops, B.p0, C);
+    figs(end+1) = plotGeometryMap(S, B.GT, rows, ops, B.p0, C);
+    figs(end+1) = plotTradeoff(S, B.GT, rows, ops, B.p0, C);
     if S.opt.enable
-        figs(end+1) = plotParetoFronts(O, S, p0, C);
-        figs(end+1) = plotFrontVariables(O, C);
-        figs(end+1) = plotOptimizedBreakdown(O, p0, C);
-        figs(end+1) = plotSystemCurves(O, p0, C);
+        figs(end+1) = plotParetoFronts(B.O, S, B.p0, C);
+        figs(end+1) = plotFrontVariables(B.O, C);
+        figs(end+1) = plotOptimizedBreakdown(B.O, B.p0, C);
+        figs(end+1) = plotSystemCurves(B.O, B.p0, C);
     end
+    figs(end+1) = plotClusterLayout(Rc, iBest, ops, C);
 end
 
-%% 9) Save outputs -----------------------------------------------------------------
+%% 5) Save outputs (every table carries an orientation column) ------------------------
 if S.saveOutputs
     if ~exist(S.resDir, 'dir'), mkdir(S.resDir); end
     if ~isempty(regTable),  writetable(regTable,  fullfile(S.resDir, 'regression_v2.csv')); end
     if ~isempty(unitTable), writetable(unitTable, fullfile(S.resDir, 'unit_tests.csv')); end
-    writetable(Cases,   fullfile(S.resDir, 'cases.csv'));
-    writetable(Comp,    fullfile(S.resDir, 'architecture_comparison.csv'));
-    writetable(BestG,   fullfile(S.resDir, 'best_geometry.csv'));
-    writetable(TimRes,  fullfile(S.resDir, 'tim_grid_results.csv'));
-    writetable(TimSens, fullfile(S.resDir, 'tim_sensitivity.csv'));
-    writetable(rows,    fullfile(S.resDir, 'tim_grid_rows.csv'));
-    writetable([geometryTable(S, GT); geometryTable(S, GB)], fullfile(S.resDir, 'sweep_full.csv'));
-    Opt = O;                                          % the optimization results without the search arrays
-    if isfield(Opt, 'D'), Opt = rmfield(Opt, 'D'); end
+    if ~isempty(sprTable),  writetable(sprTable,  fullfile(S.resDir, 'spreading_tests.csv')); end
+    writetable(stackOrientations(Rc, @(r) r.Cases),   fullfile(S.resDir, 'cases.csv'));
+    writetable(stackOrientations(Rc, @(r) r.Comp),    fullfile(S.resDir, 'architecture_comparison.csv'));
+    writetable(stackOrientations(Rc, @(r) r.BestG),   fullfile(S.resDir, 'best_geometry.csv'));
+    writetable(stackOrientations(Rc, @(r) r.TimRes),  fullfile(S.resDir, 'tim_grid_results.csv'));
+    writetable(stackOrientations(Rc, @(r) r.TimSens), fullfile(S.resDir, 'tim_sensitivity.csv'));
+    writetable(stackOrientations(Rc, @(r) r.DevT),    fullfile(S.resDir, 'device_temperatures.csv'));
+    writetable(rows, fullfile(S.resDir, 'tim_grid_rows.csv'));
+    writetable(stackOrientations(Rc, @(r) [geometryTable(S, r.GT); geometryTable(S, r.GB)]), ...
+        fullfile(S.resDir, 'sweep_full.csv'));
     if S.opt.enable
-        writetable(O.frontTable, fullfile(S.resDir, 'optimized_front.csv'));
-        writetable(O.picks,      fullfile(S.resDir, 'optimized_picks.csv'));
-        writetable(O.allConfigs, fullfile(S.resDir, 'optimized_all_configs.csv'));
-        writetable(O.sysCurves,  fullfile(S.resDir, 'system_curves.csv'));
+        writetable(stackOrientations(Rc, @(r) r.O.frontTable), fullfile(S.resDir, 'optimized_front.csv'));
+        writetable(stackOrientations(Rc, @(r) r.O.picks),      fullfile(S.resDir, 'optimized_picks.csv'));
+        writetable(stackOrientations(Rc, @(r) r.O.allConfigs), fullfile(S.resDir, 'optimized_all_configs.csv'));
+        writetable(stackOrientations(Rc, @(r) r.O.sysCurves),  fullfile(S.resDir, 'system_curves.csv'));
     end
-    save(fullfile(S.resDir, 'coldPlateStudy.mat'), 'S', 'p0', 'ops', 'tcat', 'rows', 'cfgs', 'r0', ...
-        'GT', 'GB', 'Cases', 'Comp', 'BestG', 'TimRes', 'TimSens', 'regTable', 'unitTable', 'Opt');
+    Orient = Rc;                                      % per-orientation results without the search arrays
+    for io = 1:nO
+        if isfield(Orient{io}.O, 'D'), Orient{io}.O = rmfield(Orient{io}.O, 'D'); end
+    end
+    save(fullfile(S.resDir, 'coldPlateStudy.mat'), 'S', 'p0', 'ops', 'tcat', 'rows', 'cfgs', ...
+        'regTable', 'unitTable', 'sprTable', 'Orient', 'iBest');
     if ~isempty(figs)
         if ~exist(S.figDir, 'dir'), mkdir(S.figDir); end
         names = ["fig1_architecture_breakdown", "fig2_Tj_vs_q", "fig3_tim_catalog", ...
                  "fig4_tim_sensitivity", "fig5_geometry_map_TSC", "fig6_thermal_hydraulic_tradeoff", ...
                  "fig7_pareto_fronts", "fig8_front_design_variables", "fig9_optimized_breakdown", ...
-                 "fig10_system_curves"];
+                 "fig10_system_curves", "fig11_cluster_layout"];
+        if ~S.opt.enable, names = names([1:6, 11]); end
         for i = 1:numel(figs)
             exportgraphics(figs(i), fullfile(S.figDir, names(i) + ".png"), ...
                 'Resolution', 200, 'BackgroundColor', C.surface);
@@ -217,12 +228,13 @@ end
 %  Inputs
 %  ===========================================================================
 
-function p = baselineInputs()
-% v2 Sec. 8 baseline: TSC (Q-DPAK) on the 60 x 150 mm Al plate. SI units; [A] = assumed.
+function p = baselineInputs(S)
+% Baseline: TSC (Q-DPAK) on the 2 x 3 cluster plate (first orientation in S), Al, the v2 channel
+% cross-section (2 x 5 mm, ~1 mm walls), v2 Sec. 8 materials and coolant. SI units; [A] = assumed.
 p = struct();
 % Heat load
-p.q    = 100;      % [W] per device: the v2 Sec. 9 regression value (cases use operatingPoints)
-p.Ndev = 6;        % devices in a row along the flow [A]; design case = last device
+p.q    = 100;      % [W] per device: the v2 Sec. 9 test load (cases use operatingPoints)
+p.Ndev = 6;        % devices: the 2 x 3 cluster (change C5); design case = hottest device
 % TIM, as an area-specific resistance R'' [m^2-K/W]; R_TIM = R''/A_TIM.
 % The v2 baseline TIM (5 W/m-K, 300 um, R''c = 0) is used ONLY for the v2
 % regression: tim_grid.tex Sec. 7 shows it is not an admissible (insulating)
@@ -233,12 +245,11 @@ p.pcb = pcbInputs();
 % Cold plate (Al 6061-T6)
 p.kcp   = 167;        % [W/m-K] [A]
 p.tb    = 3e-3;       % base thickness between the TIM and the channels [m] [A]
-p.L     = 150e-3;     % channel length along the flow [m] [A]
-p.Wcp   = 60e-3;      % plate width, FIXED (change C1) [m] [A] = 20*(2 + 1) mm baseline
 p.H     = 5e-3;       % channel depth, FIXED [m] [A]
 p.twMin = 0.5e-3;     % minimum wall between channels [m] [A]
-p.Nch   = 20;         % [A]
 p.w     = 2e-3;       % channel width [m] [A]  -> D_h = 2.857 mm
+% Plate width W_cp (across the flow, FIXED: change C1), length L (along the flow) and the baseline
+% channel count N_ch = round(W_cp/3 mm) come from the cluster layout in applyOrientation().
 % Coolant: 50/50 water-ethylene glycol (NREL); properties quoted at 70 C
 p.Tin   = 65;         % plate inlet temperature [C]
 p.Vdot  = 10/60000;   % total flow [m^3/s] (10 L/min)
@@ -256,31 +267,77 @@ p.etaPump = 0.5;      % pump efficiency [A]
 p.levequeShape = false;   % optional (fRe/16)^(1/3) shape factor on the Leveque term
 p.uMax     = 3;           % [A] flag channel velocities above this [m/s]
 p.pitchMax = 5e-3;        % [A] flag pitch above ~half the device size (smeared fins) [m]
-% Package (sets arch, board, R_jc, A_case, T_j,max)
-p = applyArch(p, "TSC", "none");
+% Package and layout (sets R_jc, the tab, T_j,max, the plate and the spreading-series factors)
+p.arch = "TSC";  p.board = "none";
+p = applyOrientation(p, S.orientations(1), S);
 end
 
 function p = applyArch(p, arch, board)
-% Set the package (v2 Sec. 3.1) and the board.
+% Set the package (v2 Sec. 3.1) and the board, and the spreading-series factors of this package's
+% tabs on the cluster plate (change C6).
 % arch: "TSC" | "BSC";  board: "none" | "FR4" | "FR4filled" | "IMS".
 pk = packageData(arch);
 p.arch  = arch;
 p.board = board;
 p.part  = pk.part;
 p.Rjc   = pk.Rjc;
+p.tab   = pk.tab;
 p.Acase = pk.Acase;
 p.Tjmax = pk.Tjmax;
+if isfield(p, 'layout'), p.mcy = spreadingFactors(p); end
+end
+
+function p = applyOrientation(p, rowsAlongFlow, S)
+% Plate, device positions and baseline channel count for one flow orientation of the cluster (C5).
+p.layout = clusterLayout(rowsAlongFlow, S.layout);
+p.Wcp    = p.layout.W;                  % plate width across the flow, FIXED (change C1) [m]
+p.L      = p.layout.L;                  % plate and channel length along the flow [m]
+p.Nch    = round(p.Wcp/(p.w + 1e-3));   % baseline: v2 cross-section, 2 x 5 mm channels with ~1 mm walls
+p.modes  = S.modes;
+p = applyArch(p, p.arch, p.board);      % attaches the spreading-series factors for this plate
+end
+
+function lay = clusterLayout(rowsAlongFlow, Ls)
+% 2 x 3 cluster of the power board (change C5). Ls.outline = package outline [side along the
+% 3-wide direction, side along the 2-wide direction]; Ls.cluster = cluster extent incl. gaps;
+% Ls.margin = plate margin on every side. x runs across the flow and y along it (inlet at y = 0),
+% both from the plate corner. Devices are numbered row by row from the inlet: (row - 1)*nCols + col.
+o = Ls.outline;  cl = Ls.cluster;  m = Ls.margin;
+pitch3 = o(1) + (cl(1) - 3*o(1))/2;              % center pitch along the 3-wide direction [m]
+pitch2 = o(2) + (cl(2) - 2*o(2));                % center pitch along the 2-wide direction [m]
+c3 = m + o(1)/2 + (0:2)*pitch3;                  % device centers along the 3-wide direction [m]
+c2 = m + o(2)/2 + (0:1)*pitch2;                  % device centers along the 2-wide direction [m]
+switch rowsAlongFlow
+    case 2   % rows of 3 across the flow; the 21.06 mm package side runs along the flow
+        xs = c3;  ys = c2;  lay.W = cl(1) + 2*m;  lay.L = cl(2) + 2*m;  lay.outX = o(1);  lay.outY = o(2);
+    case 3   % rows of 2 across the flow; the 21.06 mm package side runs across the flow
+        xs = c2;  ys = c3;  lay.W = cl(2) + 2*m;  lay.L = cl(1) + 2*m;  lay.outX = o(2);  lay.outY = o(1);
+    otherwise
+        error('coldPlateStudy:layout', 'rowsAlongFlow must be 2 or 3.');
+end
+nCols = numel(xs);  nRows = numel(ys);
+[cc, rr] = ndgrid(1:nCols, 1:nRows);             % column index varies fastest
+lay.col = cc(:);  lay.row = rr(:);
+lay.x = reshape(xs(lay.col), [], 1);
+lay.y = reshape(ys(lay.row), [], 1);
+lay.rowsAlongFlow = rowsAlongFlow;  lay.nRows = nRows;  lay.nCols = nCols;
+lay.longAlongY = lay.outY > lay.outX;            % the tab's long side follows the 21.06 mm package side [A]
+lay.Sseg = [(ys(end - 1) + ys(end))/2, lay.L]/lay.L;   % last row's flow segment, mid-gap to outlet (normalized)
+lay.calFactor = (lay.row - 1)*nCols + nCols/2;   % devices upstream + half of the own row (v2 Sec. 4, per row)
+lay.label = string(sprintf('%d rows of %d along the flow', nRows, nCols));
 end
 
 function pk = packageData(arch)
-% v2 Sec. 3.1 (datasheets). Areas are E1 x D1 from the outline drawings [A].
+% v2 Sec. 3.1 (datasheets). Cooling-face (tab) sizes are E1 x D1 from the outline drawings [A],
+% listed as [long side, short side].
 switch arch
     case "TSC"   % top drain tab faces the TIM and cold plate; PCB not in the main path
-        pk.part = "IMDQ65R007M2H (Q-DPAK)";  pk.Rjc = 0.16;  pk.Acase = 12.01e-3*10.33e-3;
+        pk.part = "IMDQ65R007M2H (Q-DPAK)";  pk.Rjc = 0.16;  pk.tab = [12.01e-3 10.33e-3];
     case "BSC"   % drain tab soldered to the PCB; heat crosses the board
-        pk.part = "IMBG65R007M2H (TO-263-7)";  pk.Rjc = 0.19;  pk.Acase = 9.5e-3*6.0e-3;
+        pk.part = "IMBG65R007M2H (TO-263-7)";  pk.Rjc = 0.19;  pk.tab = [9.5e-3 6.0e-3];
 end
-pk.Tjmax = 175;   % [C], both datasheets
+pk.Acase = prod(pk.tab);   % cooling-face area [m^2]
+pk.Tjmax = 175;            % [C], both datasheets
 end
 
 function b = pcbInputs()
@@ -413,13 +470,13 @@ end
 %  ===========================================================================
 
 function r = coldPlateModel(p)
-% Junction-to-coolant network for ONE design point (the last device in the flow).
+% Junction-to-coolant network for ONE design point: every device of the cluster; the hottest sets R_eff.
 g = channelGeometry(p);
 r = g;
 if ~g.feasible, return; end              % C4: no fin calculation for t_w < t_w,min
 
-c  = channelFlowNu(p, g);                % Re, regime, Nu, h (plate mean and last device)
-fn = finEfficiency(p, g, c.hN);          % walls as fins at the last device's h
+c  = channelFlowNu(p, g);                % Re, regime, Nu, h (plate mean and last row)
+fn = finEfficiency(p, g, c.hN);          % walls as fins at the last row's h
 hd = pressureDrop(p, g, c);
 pc = pcbResistance(p.board, p.pcb);
 th = thermalStack(p, g, c, fn.heff, pc);
@@ -428,8 +485,8 @@ r  = mergeStructs(r, c, fn, hd, th);
 r.Tj     = p.Tin + p.q*r.Reff;           % junction temperature [C]
 r.qmax   = (p.Tjmax - p.Tin)/r.Reff;     % heat per device that puts T_j at T_j,max [W]
 r.TinMax = p.Tjmax - p.q*r.Reff;         % hottest coolant inlet that keeps T_j <= T_j,max [C]
-r.TmN    = p.Tin + p.q*r.Rcal;           % bulk coolant at the last device [C]
-r.Tout   = r.TmN + 0.5*p.q/(c.mdot*p.cp);
+r.TmN    = p.Tin + p.q*r.Rcal;           % bulk coolant at the hottest device [C]
+r.Tout   = p.Tin + p.Ndev*p.q/(c.mdot*p.cp);   % plate outlet [C]
 
 % Plate-level check value: uniform heating, mean h, total plate heat
 fBar      = finEfficiency(p, g, c.hbar);
@@ -463,7 +520,7 @@ g.tw    = g.pitch - p.w;                  % wall (fin) thickness [m]
 g.feasible = g.tw >= p.twMin - 1e-12;
 g.Atim  = timArea(p);                     % TIM area [m^2]
 g.Asrc  = g.Atim;                         % heat source area for the base spreading (v2 Sec. 3.4)
-g.Ap    = p.Wcp*p.L/p.Ndev;               % plate area owned by one device [m^2]
+g.Ap    = p.Wcp*p.L/p.Ndev;               % plate area per device; splits R_1D and R_conv [m^2]
 end
 
 function c = channelFlowNu(p, g)
@@ -474,7 +531,7 @@ c.Re   = 4*c.mdot/(p.mu*p.Nch*g.P);       % = rho*u*D_h/mu
 c.Pr   = p.mu*p.cp/p.kf;
 c.Gz   = g.Dh*c.Re*c.Pr/p.L;
 c.NuFd = nuFd(g.epsCh);                   % Shah & London, H1
-c.SN   = positionFactor(p.Ndev, p.Ndev);  % last device, local h ~ x^(-1/3)
+c.SN   = positionFactor(p.layout.Sseg(1), p.layout.Sseg(2));   % last row, local h ~ x^(-1/3)
 if p.levequeShape, shape = (fReFanning(g.epsCh)/16)^(1/3); else, shape = 1; end
 ReL = 2300;  ReT = 4000;
 if c.Re < ReL
@@ -496,7 +553,7 @@ else
 end
 c.S    = c.NuDev/c.NuMean;                % effective position factor
 c.hbar = c.NuMean*p.kf/g.Dh;              % plate-mean h on the wetted surface [W/m^2-K]
-c.hN   = c.NuDev*p.kf/g.Dh;               % h at the last device [W/m^2-K]
+c.hN   = c.NuDev*p.kf/g.Dh;               % h at the last row [W/m^2-K]
 end
 
 function [NuMean, NuDev] = nuLaminar(Re, Pr, Dh, L, NuFd, SN, shape)
@@ -528,10 +585,10 @@ function fRe = fReFanning(e)
 fRe = 24*(1 - 1.3553*e + 1.9467*e^2 - 1.7012*e^3 + 0.9564*e^4 - 0.2537*e^5);
 end
 
-function S = positionFactor(i, Ndev)
-% Mean h over device i of Ndev equal segments, relative to the plate mean, for h ~ x^(-1/3).
-x1 = (i - 1)/Ndev;  x2 = i/Ndev;
-S  = (x2^(2/3) - x1^(2/3))/(x2 - x1);
+function S = positionFactor(x1, x2)
+% Mean h over the flow segment [x1, x2] (normalized by L), relative to the plate mean, for
+% h ~ x^(-1/3) from the plate inlet (v2 Sec. 4; the last of N equal segments is [1 - 1/N, 1]).
+S = (x2^(2/3) - x1^(2/3))/(x2 - x1);
 end
 
 function fn = finEfficiency(p, g, h)
@@ -602,24 +659,28 @@ end
 end
 
 function th = thermalStack(p, g, c, heff, pc)
-% Conduction stack + convection + caloric resistance (v2 Secs. 1, 3, 4).
+% Conduction stack + convection + caloric resistance for every device of the cluster; the hottest
+% device sets R_eff (v2 Secs. 1, 3, 4 with changes C5, C6).
 th.Rjc   = p.Rjc;
 th.Rpcb  = pc.R;
 th.Rtim  = p.RppTIM/g.Atim;
-sp       = spreadingLee(heff, p.kcp, sqrt(g.Asrc/pi), sqrt(g.Ap/pi), p.tb);
-th.Rsp   = sp.Rsp;  th.Bi = sp.Bi;  th.Phi = sp.Phi;  th.epsSp = sp.ratio;
-th.R1D   = p.tb/(p.kcp*g.Ap);
+theta    = mcyEval(p.mcy, p.tb, p.kcp, heff);     % base + channels at each tab centroid, all six at 1 W [K/W]
+RcalDev  = p.layout.calFactor/(c.mdot*p.cp);       % coolant rise at each device [K/W]
+devRrest = theta + RcalDev;                        % cold-plate part of each device
+[th.Rrest, th.iHot] = max(devRrest);
+th.R1D   = p.tb/(p.kcp*g.Ap);                      % uniform-flow part of the series (MCY Eq. 28), per device
 th.Rconv = 1/(heff*g.Ap);
-th.Rcal  = (p.Ndev - 0.5)/(c.mdot*p.cp);
-th.Rrest = th.R1D + th.Rsp + th.Rconv + th.Rcal;      % cold-plate part (depends on geometry)
+th.Rsp   = theta(th.iHot) - th.R1D - th.Rconv;     % spreading, including heating by the neighbors
+th.Rcal  = RcalDev(th.iHot);
 th.Reff  = th.Rjc + th.Rpcb + th.Rtim + th.Rrest;
 th.phiTIM = th.Rtim/th.Reff;
+th.devTheta = theta;  th.devRcal = RcalDev;  th.devRrest = devRrest;
 th.pcb   = pc;
 end
 
 function sp = spreadingLee(h, k, r1, r2, t)
-% Lee et al. (1995) spreading resistance, centre (maximum) value.
-% Same formula as calcRsp in GUI 11_10_26/calcThermResis.m (r1 = source, r2 = plate).
+% Lee et al. (1995) spreading resistance, centre (maximum) value. Since change C6 it is used only
+% for an information line in modelChecks. Same formula as calcRsp in GUI 11_10_26/calcThermResis.m.
 sp.ratio  = r1/r2;
 sp.tau    = t/r2;
 sp.lambda = pi + 1/(sqrt(pi)*sp.ratio);
@@ -629,47 +690,170 @@ sp.Phi    = (tanh(sp.lambda*sp.tau) + x)/(1 + x*tanh(sp.lambda*sp.tau));
 sp.Rsp    = (1 - sp.ratio)*sp.Phi/(pi*k*r1);
 end
 
+function pc = spreadingFactors(p)
+% Geometric factors of the spreading series for this package's tabs on the cluster plate: unit heat
+% per device, centroid of each tab (change C6).
+lay = p.layout;
+if lay.longAlongY, c = p.tab(2);  d = p.tab(1); else, c = p.tab(1);  d = p.tab(2); end
+n = numel(lay.x);
+src = struct('Q', ones(n, 1), 'c', c*ones(n, 1), 'd', d*ones(n, 1), 'X', lay.x, 'Y', lay.y);
+pc = mcyPrecompute(p.Wcp, p.L, src, p.modes, "centroid");
+end
+
+function pc = mcyPrecompute(a, b, src, M, kind)
+% Geometric part of the rectangular flux-channel series of Muzychka, Culham & Yovanovich (2003):
+% the Fourier coefficients of Eqs. 20, 22 and 24 without the factor 1/(k phi), superposed over the
+% sources (Eqs. 37-41) and evaluated at every source as a target, at its centroid (Eq. 38,
+% kind "centroid") or as the mean over its area (Eq. 41, kind "mean"). Plate a (x) by b (y); sources
+% src.Q, c (x size), d (y size), X, Y (centroid from the plate corner). M modes per direction; modes
+% whose coefficients cancel (odd modes of a symmetric layout) are dropped.
+lam = (1:M)'*pi/a;  del = (1:M)'*pi/b;
+[LL, DD] = ndgrid(lam, del);  BB = sqrt(LL.^2 + DD.^2);
+nS = numel(src.Q);
+am = zeros(M, nS);  an = zeros(M, nS);  amn = zeros(M*M, nS);
+for s = 1:nS
+    Q = src.Q(s);  c = src.c(s);  d = src.d(s);  X = src.X(s);  Y = src.Y(s);
+    am(:, s) = 2*Q*(sin((2*X + c)/2*lam) - sin((2*X - c)/2*lam))./(a*b*c*lam.^2);           % Eq. 20
+    an(:, s) = 2*Q*(sin((2*Y + d)/2*del) - sin((2*Y - d)/2*del))./(a*b*d*del.^2);           % Eq. 22
+    G = (cos(lam*X).*sin(lam*c/2))*(cos(del*Y).*sin(del*d/2)).';
+    amn(:, s) = reshape(16*Q*G./(a*b*c*d*BB.*LL.*DD), [], 1);                               % Eq. 24
+end
+sm = sum(am, 2);  sn = sum(an, 2);  smn = sum(amn, 2);
+Pm = zeros(M, nS);  Pn = zeros(M, nS);  Pmn = zeros(M*M, nS);
+for i = 1:nS
+    switch kind
+        case "centroid"
+            em = cos(lam*src.X(i));  en = cos(del*src.Y(i));
+        case "mean"
+            em = 2*cos(lam*src.X(i)).*sin(lam*src.c(i)/2)./(lam*src.c(i));
+            en = 2*cos(del*src.Y(i)).*sin(del*src.d(i)/2)./(del*src.d(i));
+    end
+    Pm(:, i)  = sm.*em;
+    Pn(:, i)  = sn.*en;
+    Pmn(:, i) = smn.*reshape(em*en.', [], 1);
+end
+Z = [lam; del; BB(:)];  P = [Pm; Pn; Pmn];
+keep = max(abs(P), [], 2) > 1e-12*max(abs(P(:)));
+pc = struct('Z', Z(keep), 'P', P(keep, :), 'Qsum', sum(src.Q), 'ab', a*b, 'nModes', nnz(keep));
+end
+
+function theta = mcyEval(pc, t, k, h)
+% Temperature excess over the sink at each target [K for the source heats in pc]: the uniform-flow
+% part (MCY Eq. 28) plus the spreading terms with phi of Eq. 18, written with tanh for stability.
+Hk  = h/k;
+th  = tanh(pc.Z*t);
+phi = (pc.Z.*th + Hk)./(pc.Z + Hk*th);
+theta = pc.Qsum*(t/k + 1/h)/pc.ab + (pc.P.'*(1./phi))/k;
+end
+
 
 %% ===========================================================================
 %  Regression, unit tests and checks
 %  ===========================================================================
 
-function T = regressionV2(r, tol)
-% v2 Sec. 9: TSC baseline (Q-DPAK, regression TIM, q = 100 W).
+function T = componentTestsV2(p0, tol)
+% v2 Sec. 9 values of the layout-independent parts, from the component functions with the v2 inputs:
+% TSC, 20 channels of 2 x 5 mm on a 60 mm x 150 mm plate, t_b 3 mm, Al, regression TIM, q = 100 W.
+% (Since changes C5-C6 the whole-model v2 values no longer apply: the layout is the 2 x 3 cluster.)
+pv = applyArch(p0, "TSC", "none");
+pv.Nch = 20;  pv.w = 2e-3;  pv.H = 5e-3;  pv.L = 150e-3;  pv.Wcp = 60e-3;  pv.tb = 3e-3;  pv.kcp = 167;
+pv.layout.Sseg = [5/6 1];                        % last of six equal segments: v2's S_6
+g   = channelGeometry(pv);
+c   = channelFlowNu(pv, g);
+fn  = finEfficiency(pv, g, c.hN);
+hd  = pressureDrop(pv, g, c);
+pMY = pv;  pMY.frictionModel = "MY";
+hMY = pressureDrop(pMY, g, c);
 ref = { ...
-    "Re",                    r.Re,        1962
-    "Pr",                    r.Pr,        10.48
-    "Gz",                    r.Gz,        392
-    "L_h [m]",               r.Lh,        0.280
-    "L_t [m]",               r.Lt,        2.94
-    "Nu_fd",                 r.NuFd,      4.48
-    "Nu_lam (plate mean)",   r.NuMean,    14.3
-    "h_bar [W/m2K]",         r.hbar,      2097
-    "S_6",                   r.SN,        0.687
-    "h_6 [W/m2K]",           r.hN,        1440
-    "eta_f (at h_6)",        r.etaF,      0.877
-    "h_eff,6 [W/m2K]",       r.heff,      5170
-    "A_case [cm2]",          r.Atim*1e4,  1.24
-    "A_p [cm2]",             r.Ap*1e4,    15.0
-    "eps_sp",                r.epsSp,     0.288
-    "Bi",                    r.Bi,        0.677
-    "Phi",                   r.Phi,       1.46
-    "R_1D [K/W]",            r.R1D,       0.0120
-    "R_sp [K/W]",            r.Rsp,       0.317
-    "R_conv [K/W]",          r.Rconv,     0.129
-    "R_TIM [K/W]",           r.Rtim,      0.484
-    "R_cal [K/W]",           r.Rcal,      0.0091
-    "R_eff [K/W]",           r.Reff,      1.110
-    "T_j at 100 W [C]",      r.Tj,        176.0
-    "q_max [W]",             r.qmax,      99.1
-    "phi_TIM",               r.phiTIM,    0.436
-    "f_D",                   r.fD,        0.0334
-    "dP friction [Pa]",      r.dPfric,    632
-    "dP entrance [Pa]",      r.dPent,     451
-    "dP minor [Pa]",         r.dPminor,   541
-    "dP total [Pa]",         r.dP,        1623
-    "ideal Vdot*dP [W]",     r.VdP,       0.271};
-T = compareTable(ref, tol, 'Regression vs. cold_plate_pipeline_v2.tex Sec. 9');
+    "Re",                                         c.Re,              1962
+    "Pr",                                         c.Pr,              10.48
+    "Gz",                                         c.Gz,              392
+    "L_h [m]",                                    c.Lh,              0.280
+    "L_t [m]",                                    c.Lt,              2.94
+    "Nu_fd",                                      c.NuFd,            4.48
+    "Nu_lam (plate mean)",                        c.NuMean,          14.3
+    "h_bar [W/m2K]",                              c.hbar,            2097
+    "S_6 (last of six equal segments)",           c.SN,              0.687
+    "h_6 [W/m2K]",                                c.hN,              1440
+    "eta_f (at h_6)",                             fn.etaF,           0.877
+    "h_eff,6 [W/m2K]",                            fn.heff,           5170
+    "A_case [cm2]",                               g.Atim*1e4,        1.24
+    "R_TIM [K/W]",                                pv.RppTIM/g.Atim,  0.484
+    "f_D",                                        hd.fD,             0.0334
+    "dP friction [Pa]",                           hd.dPfric,         632
+    "dP entrance [Pa]",                           hd.dPent,          451
+    "dP minor [Pa]",                              hd.dPminor,        541
+    "dP total [Pa]",                              hd.dP,             1623
+    "ideal Vdot*dP [W]",                          hd.VdP,            0.271
+    "channels-only dP, Darcy-Weisbach [Pa]",      hd.dPch,           1082
+    "channels-only dP, Muzychka-Yovanovich [Pa]", hMY.dPch,          1028};
+T = compareTable(ref, tol, 'v2 Sec. 9 component values (layout-independent parts)');
+end
+
+function T = spreadingTests()
+% Spreading series checks against Muzychka, Culham & Yovanovich (2003): case 1a (Table 1) and
+% case 2 (Table 4) with 50 terms as in the paper, the central-source closed form (Eq. 32), and a
+% source covering the whole plate (no spreading: the uniform-flow value of Eq. 28).
+mm = 1e-3;  Tf = 25;
+fprintf('\n=== Spreading series tests (Muzychka, Culham & Yovanovich 2003) ===\n');
+name = strings(0, 1);  model = zeros(0, 1);  ref = zeros(0, 1);  tol = zeros(0, 1);
+% Case 1a: 300 x 300 x 10 mm plate, k = 10 W/m-K, h = 10 W/m^2-K; two 25 x 25 mm sources (10 W, 15 W)
+s = struct('Q', [10; 15], 'c', [25; 25]*mm, 'd', [25; 25]*mm, 'X', [90; 210]*mm, 'Y', [90; 210]*mm);
+cen = Tf + mcyEval(mcyPrecompute(0.3, 0.3, s, 50, "centroid"), 10*mm, 10, 10);
+avg = Tf + mcyEval(mcyPrecompute(0.3, 0.3, s, 50, "mean"), 10*mm, 10, 10);
+name  = [name; "case 1a, source 1 centroid [C]"; "case 1a, source 1 mean [C]"; ...
+         "case 1a, source 2 centroid [C]"; "case 1a, source 2 mean [C]"];
+model = [model; cen(1); avg(1); cen(2); avg(2)];
+ref   = [ref; 84.97; 80.56; 108.43; 101.81];
+tol   = [tol; 0.1; 0.1; 0.1; 0.1];
+% Case 2: 50 x 50 x 10 mm baseplate, k = 150 W/m-K, effective h = 400 W/m^2-K, T_f = 25 C (as in the
+% other cases); four 10 x 10 mm sources of 10, 25, 20 and 15 W
+s = struct('Q', [10; 25; 20; 15], 'c', 10*mm*ones(4, 1), 'd', 10*mm*ones(4, 1), ...
+    'X', [12.5; 37.5; 12.5; 37.5]*mm, 'Y', [12.5; 12.5; 37.5; 37.5]*mm);
+cen = Tf + mcyEval(mcyPrecompute(0.05, 0.05, s, 50, "centroid"), 10*mm, 150, 400);
+avg = Tf + mcyEval(mcyPrecompute(0.05, 0.05, s, 50, "mean"), 10*mm, 150, 400);
+refC = [97.40; 103.82; 101.28; 99.94];  refM = [96.85; 102.33; 100.10; 99.07];
+for i = 1:4
+    name  = [name; sprintf("case 2, source %d centroid [C]", i); sprintf("case 2, source %d mean [C]", i)]; %#ok<AGROW>
+    model = [model; cen(i); avg(i)];                                                                    %#ok<AGROW>
+    ref   = [ref; refC(i); refM(i)];                                                                    %#ok<AGROW>
+    tol   = [tol; 0.1; 0.1];                                                                            %#ok<AGROW>
+end
+% Central source: the general series (mean) vs. the closed form Eq. 32; 12 x 12 mm on 60 x 60 x 3 mm
+a = 60*mm;  c = 12*mm;  t = 3*mm;  k = 167;  h = 5000;
+s = struct('Q', 1, 'c', c, 'd', c, 'X', a/2, 'Y', a/2);
+Rs   = mcyEval(mcyPrecompute(a, a, s, 100, "mean"), t, k, h) - (t/k + 1/h)/a^2;
+Rs32 = centralSourceRs(c/2, c/2, a/2, a/2, t, k, h, 100);
+name = [name; "central source: R_s general / R_s Eq. 32"];  model = [model; Rs/Rs32];  ref = [ref; 1];  tol = [tol; 1e-3];
+% Uniform-flow limit: a source covering the whole plate gives the one-dimensional value
+s  = struct('Q', 1, 'c', a, 'd', a, 'X', a/2, 'Y', a/2);
+th = mcyEval(mcyPrecompute(a, a, s, 100, "centroid"), t, k, h);
+name = [name; "whole-plate source: theta / theta_1D"];  model = [model; th/((t/k + 1/h)/a^2)];  ref = [ref; 1];  tol = [tol; 1e-9];
+err  = abs(model - ref);
+pass = err <= tol;
+T = table(name, model, ref, err, tol, pass, ...
+    'VariableNames', {'quantity', 'model', 'reference', 'abs_error', 'tolerance', 'pass'});
+for i = 1:height(T)
+    checkLine(sprintf('%s: %.4g (reference %.4g)', T.quantity(i), T.model(i), T.reference(i)), ...
+        T.abs_error(i), T.tolerance(i));
+end
+if all(pass)
+    fprintf('  PASS: all %d spreading tests.\n', height(T));
+else
+    error('coldPlateStudy:spreading', '%d of %d spreading tests failed (see above).', nnz(~pass), height(T));
+end
+end
+
+function Rs = centralSourceRs(A, B, Cc, Dd, t, k, h, M)
+% Spreading resistance of a central source (half-widths A, B) on a plate (half-widths Cc, Dd):
+% Muzychka, Culham & Yovanovich (2003) Eq. 32 (after Yovanovich et al. 1999); its phi (Eq. 33) is
+% the reciprocal of Eq. 18.
+dm = (1:M)'*pi/Cc;  ln = (1:M)'*pi/Dd;
+phi33 = @(z) (z + h/k*tanh(z*t))./(z.*tanh(z*t) + h/k);
+[DM, LN] = ndgrid(dm, ln);  BE = sqrt(DM.^2 + LN.^2);
+Rs = sum(sin(A*dm).^2./dm.^3.*phi33(dm))/(2*A^2*Cc*Dd*k) ...
+   + sum(sin(B*ln).^2./ln.^3.*phi33(ln))/(2*B^2*Cc*Dd*k) ...
+   + sum(sin(A*DM(:)).^2.*sin(B*LN(:)).^2./(DM(:).^2.*LN(:).^2.*BE(:)).*phi33(BE(:)))/(A^2*B^2*Cc*Dd*k);
 end
 
 function T = unitTests(p0, tc, tol)
@@ -729,23 +913,14 @@ end
 end
 
 function modelChecks(p0, r0)
-% Limit, continuity and consistency checks; error() if any fails.
-fprintf('\n=== Model checks ===\n');
+% Limit, continuity, consistency and spreading-series checks for one orientation; error() if any fails.
+fprintf('\n=== Model checks (%s) ===\n', p0.layout.label);
 ok = true;
-% (a) Lee limits (v2 Sec. 3.4)
-r1 = sqrt(r0.Asrc/pi);  r2 = sqrt(r0.Ap/pi);
-hi = spreadingLee(1e8*p0.kcp/r2,  p0.kcp, r1, r2, p0.tb);
-lo = spreadingLee(1e-8*p0.kcp/r2, p0.kcp, r1, r2, p0.tb);
-lt = hi.lambda*hi.tau;
-ok = checkLine('Lee, Bi -> inf gives Phi = tanh(lambda*tau)', abs(hi.Phi/tanh(lt) - 1), 1e-6) && ok;
-ok = checkLine('Lee, Bi -> 0 gives Phi = coth(lambda*tau)',   abs(lo.Phi*tanh(lt) - 1), 1e-6) && ok;
-fprintf('  spreading floor at h_eff -> inf (Q-DPAK): R_1D + R_sp = %.3f K/W (baseline %.3f)\n', ...
-    r0.R1D + hi.Rsp, r0.R1D + r0.Rsp);
-% (b) Duct limits
+% (a) Duct limits
 ok = checkLine('Nu_fd, square duct = 3.61',      abs(nuFd(1)/3.61 - 1),  0.005) && ok;
 ok = checkLine('Nu_fd, parallel plates = 8.235', abs(nuFd(0)/8.235 - 1), 1e-9)  && ok;
 ok = checkLine('(fRe)_D, square duct = 56.91',   abs(4*fReFanning(1)/56.91 - 1), 0.005) && ok;
-% (c) Continuity across the regime boundaries (changes C2, C3)
+% (b) Continuity across the regime boundaries (changes C2, C3)
 for chk = [20 2300; 8 4000]'
     N = chk(1);  ReB = chk(2);
     DhB = DhAtRe(p0, N, ReB);
@@ -755,21 +930,28 @@ for chk = [20 2300; 8 4000]'
     ok = checkLine(sprintf('continuity at Re = %d (N = %d, D_h = %.2f mm): max step', ReB, N, DhB*1e3), ...
         step, 0.02) && ok;
 end
-% (d) Energy balance and plate-level consistency
+% (c) Energy balance and plate-level consistency
 ok = checkLine('energy balance: mdot*cp*(T_out - T_in) = N_dev*q', ...
     abs(r0.mdot*p0.cp*(r0.Tout - p0.Tin)/(p0.Ndev*p0.q) - 1), 1e-9) && ok;
 Rapprox = 1/(r0.hEffBar*p0.Wcp*p0.L) + 1/(2*r0.mdot*p0.cp);
 ok = checkLine('R_plate vs. its small-NTU approximation', abs(r0.Rplate/Rapprox - 1), 0.01) && ok;
-% (e) Friction models (v2 Sec. 9 note): channels-only dP
-pMY = p0;  pMY.frictionModel = "MY";  rMY = coldPlateModel(pMY);
-ok = checkLine('Darcy-Weisbach channels-only dP = 1082 Pa (v2 Sec. 9)', abs(r0.dPch/1082 - 1), 0.005) && ok;
-ok = checkLine('Muzychka-Yovanovich channels-only dP = 1028 Pa',        abs(rMY.dPch/1028 - 1), 0.005) && ok;
-% (f) v1 spot check (independent hand calculation): v1 package area and M-Y friction,
-%     N = 30, w = 1 mm, t_w = 1 mm
-p1 = p0;  p1.Acase = 10.2e-3^2;  p1.frictionModel = "MY";
-s = evalWidth(p1, 30, 1e-3);
-ok = checkLine('v1 spot check N = 30, w = 1 mm: R_1D+R_sp+R_conv+R_cal = 0.425 K/W', abs(s.Rrest/0.425 - 1), 0.01) && ok;
-ok = checkLine('v1 spot check N = 30, w = 1 mm: dP = 4.55 kPa', abs(s.dP/4550 - 1), 0.01) && ok;
+% (d) Spreading series on the cluster: mirror symmetry and convergence (change C6)
+lay = p0.layout;  th = r0.devTheta;  n = numel(th);
+mirX = arrayfun(@(i) find(abs(lay.x - (p0.Wcp - lay.x(i))) < 1e-9 & abs(lay.y - lay.y(i)) < 1e-9), (1:n)');
+mirY = arrayfun(@(i) find(abs(lay.y - (p0.L - lay.y(i))) < 1e-9 & abs(lay.x - lay.x(i)) < 1e-9), (1:n)');
+ok = checkLine('spreading: mirror-image devices have equal temperatures', ...
+    max(abs([th - th(mirX); th - th(mirY)])./[th; th]), 1e-9) && ok;
+p2 = p0;  p2.modes = 2*p0.modes;  p2 = applyArch(p2, p2.arch, p2.board);
+r2 = coldPlateModel(p2);
+ok = checkLine(sprintf('spreading: %d vs. %d modes, hottest device R_rest', p0.modes, p2.modes), ...
+    abs(r0.Rrest/r2.Rrest - 1), 0.002) && ok;
+% (e) Information only: Lee et al. (1995, circular source) for one centered tab on the same plate
+src = struct('Q', 1, 'c', p0.tab(1), 'd', p0.tab(2), 'X', p0.Wcp/2, 'Y', p0.L/2);
+Rs  = mcyEval(mcyPrecompute(p0.Wcp, p0.L, src, p0.modes, "centroid"), p0.tb, p0.kcp, r0.heff) ...
+      - (p0.tb/p0.kcp + 1/r0.heff)/(p0.Wcp*p0.L);
+lee = spreadingLee(r0.heff, p0.kcp, sqrt(r0.Atim/pi), sqrt(p0.Wcp*p0.L/pi), p0.tb);
+fprintf('  info: one centered tab on this plate: R_s = %.4f K/W (rectangular series, centroid) vs. %.4f K/W (Lee, center)\n', ...
+    Rs, lee.Rsp);
 if ok
     fprintf('  PASS: all model checks.\n');
 else
@@ -795,11 +977,6 @@ p.Nch = N;  p.w = widthFromDh(Dh, p.H);
 r = coldPlateModel(p);
 end
 
-function r = evalWidth(p, N, w)
-p.Nch = N;  p.w = w;
-r = coldPlateModel(p);
-end
-
 function w = widthFromDh(Dh, H)
 % Channel width giving D_h at fixed depth H: D_h = 2wH/(w + H), valid for D_h < 2H.
 w = Dh.*H./(2*H - Dh);
@@ -810,12 +987,107 @@ end
 %  Cases, sweeps and tables
 %  ===========================================================================
 
+function Rr = runOrientation(S, p0, ops, tcat, rows, cfgs, iRef)
+% Checks, geometry sweep, architecture cases, TIM grid and optimization for one flow orientation.
+r0 = coldPlateModel(p0);                      % baseline point: TSC, regression TIM, q = 100 W
+if S.doChecks, modelChecks(p0, r0); end
+tic;
+GT = runGeometrySweep(S, applyArch(p0, "TSC", "none"));
+GB = runGeometrySweep(S, applyArch(p0, "BSC", "FR4"));
+fprintf('\nGeometry sweep: %d geometries x 2 architectures; %d feasible; %.2f s\n', ...
+    numel(GT.feasible), nnz(GT.feasible), toc);
+iNb = find(S.Nch == p0.Nch);
+[~, iDb] = min(abs(S.Dh - S.DhBase));
+assert(abs(GT.Rrest(iNb, iDb) - r0.Rrest) <= 1e-9*r0.Rrest, 'coldPlateStudy:sweep', ...
+    'Sweep baseline point does not match the baseline model point.');
+Cases = runCases(p0, cfgs, rows, ops, iRef);
+Comp  = architectureComparison(Cases, cfgs, ops);
+BestG = bestGeometryTable(S, GT, GB, p0, cfgs, rows, ops, iNb, iDb);
+printCases(Cases, Comp, BestG, cfgs, ops, p0);
+TimRes  = timGridResults(p0, cfgs, rows, ops);
+TimSens = timSensitivity(p0, tcat, ops);
+printTimSummary(TimRes, cfgs, rows, ops, p0);
+DevT = deviceTemperatures(p0, cfgs, rows, ops);
+O = struct();
+if S.opt.enable
+    tic;
+    O = runOptimization(S, p0, cfgs, rows, ops, GT, BestG);
+    printOptimization(O, S, p0);
+    fprintf('Optimization: %.1f s\n', toc);
+end
+Rr = struct('label', p0.layout.label, 'p0', p0, 'r0', r0, 'GT', GT, 'GB', GB, 'iNb', iNb, 'iDb', iDb, ...
+    'Cases', Cases, 'Comp', Comp, 'BestG', BestG, 'TimRes', TimRes, 'TimSens', TimSens, 'DevT', DevT, 'O', O);
+end
+
+function printOrientations(Rc, iBest, ops, S)
+% Side-by-side summary of the two flow orientations.
+fprintf('\n=== Flow orientations (TSC, per-device clamping, best admissible TIM, %s load) ===\n', ops.short(1));
+for io = 1:numel(Rc)
+    r = Rc{io};  lay = r.p0.layout;
+    c = r.Cases(r.Cases.configShort == "TSC clamped" & r.Cases.timChoice == "best admissible" & ...
+        r.Cases.op == ops.short(1), :);
+    fprintf('  %-27s plate %2.0f x %2.0f mm, %2d channels: R_eff %.3f K/W, T_j %.1f C (hottest: row %d, column %d)\n', ...
+        r.label, r.p0.Wcp*1e3, r.p0.L*1e3, r.p0.Nch, c.Reff, c.Tj_C, lay.row(c.hotDevice), lay.col(c.hotDevice));
+    if ~S.opt.enable, continue; end
+    P = r.O.picks(r.O.picks.variant == r.O.variants(1), :);
+    for m = 1:height(r.O.mats)
+        a = P(P.material == r.O.mats.name(m) & P.pick == r.O.marginLabel, :);
+        b = P(P.material == r.O.mats.name(m) & P.pick == "best, dP <= 5 kPa", :);
+        dPm = NaN;  if ~isempty(a), dPm = a.dP_kPa(1); end
+        Tj5 = NaN;  if ~isempty(b), Tj5 = b.Tj_C(1); end
+        fprintf('      optimized %-10s %s at %.2f kPa; best within 5 kPa: T_j %.1f C\n', r.O.mats.name(m), ...
+            r.O.marginLabel, dPm, Tj5);
+    end
+end
+fprintf('  Figures 1-10 use: %s\n', Rc{iBest}.label);
+end
+
+function T = deviceTemperatures(p0, cfgs, rows, ops)
+% Every device of the cluster for each configuration with its best admissible TIM, baseline channels.
+recs = struct([]);
+lay = p0.layout;
+for i = 1:height(cfgs)
+    p = applyArch(p0, cfgs.arch(i), cfgs.board(i));
+    k = bestAdmissibleRow(rows, cfgs.compliantOnly(i));
+    p.RppTIM = rows.Rpp(k);
+    r = coldPlateModel(p);
+    for d = 1:p.Ndev
+        Rdev = r.Rjc + r.Rpcb + r.Rtim + r.devRrest(d);
+        n = numel(recs) + 1;
+        recs(n).config    = cfgs.short(i);
+        recs(n).TIM       = rows.short(k);
+        recs(n).device    = d;
+        recs(n).row       = lay.row(d);
+        recs(n).column    = lay.col(d);
+        recs(n).x_mm      = lay.x(d)*1e3;
+        recs(n).y_mm      = lay.y(d)*1e3;
+        recs(n).Rsp       = r.devTheta(d) - r.R1D - r.Rconv;
+        recs(n).Rcal      = r.devRcal(d);
+        recs(n).Reff      = Rdev;
+        recs(n).Tj_1200_C = p.Tin + ops.qDev(1)*Rdev;
+        recs(n).Tj_200_C  = p.Tin + ops.qDev(2)*Rdev;
+        recs(n).hottest   = r.devRrest(d) >= max(r.devRrest)*(1 - 1e-9);   % mirror-image ties are all marked
+    end
+end
+T = struct2table(recs);
+end
+
+function T = stackOrientations(Rc, getter)
+% One table from every orientation, stacked, with the orientation in the first column.
+parts = cell(numel(Rc), 1);
+for io = 1:numel(Rc)
+    t = getter(Rc{io});
+    parts{io} = addvars(t, repmat(Rc{io}.label, height(t), 1), 'Before', 1, 'NewVariableNames', 'orientation');
+end
+T = vertcat(parts{:});
+end
+
 function G = runGeometrySweep(S, p)
 % Geometry-only quantities over N_ch x D_h for one architecture. Arrays are
 % [N_ch, D_h]; NaN = infeasible. R_TIM, R_jc and R_PCB are added later (series).
 nN = numel(S.Nch);  nD = numel(S.Dh);
 F = ["Rrest","R1D","Rsp","Rconv","Rcal","Re","regimeCode","Gz","u","S","hN","heff","etaF", ...
-     "fD","dPfric","dPent","dPminor","dP","VdP","Ppump","w","tw","P","epsCh","Bi"];
+     "fD","dPfric","dPent","dPminor","dP","VdP","Ppump","w","tw","P","epsCh"];
 B = ["feasible","flagLowGz","flagThDev","flagHighU","flagCoarse"];
 for f = F, G.(f) = NaN(nN, nD); end
 for f = B, G.(f) = false(nN, nD); end
@@ -878,6 +1150,7 @@ for i = 1:height(cfgs)
             recs(n).qmax_W      = r.qmax;
             recs(n).TinMax_C    = p.Tjmax - q*r.Reff;
             recs(n).phiTIM      = r.phiTIM;
+            recs(n).hotDevice   = r.iHot;
             recs(n).pass        = p.Tin + q*r.Reff <= p.Tjmax;
         end
     end
@@ -921,7 +1194,7 @@ for i = 1:height(cfgs)
     if p.arch == "TSC", G = GT; else, G = GB; end
     for b = [NaN, S.dPbudgets]
         if isnan(b)
-            iN = iNb;  iD = iDb;  label = "baseline (.tex)";
+            iN = iNb;  iD = iDb;  label = "baseline (2 x 5 mm channels)";
         else
             [iN, iD] = bestGeometry(G, b);
             if isnan(iN), continue; end
@@ -1034,7 +1307,8 @@ T = table(repmat(string(G.arch), nnz(k), 1), NN(k), DD(k), G.w(k)*1e3, G.tw(k)*1
 end
 
 function printCases(Cases, Comp, BestG, cfgs, ops, p0)
-fprintf('\n=== Architecture cases, baseline channels (20 x 2 x 5 mm) ===\n');
+fprintf('\n=== Architecture cases, baseline channels (%d x 2 x 5 mm), %s, hottest device ===\n', ...
+    p0.Nch, p0.layout.label);
 fprintf('  %-16s %-31s %7s %7s | %9s %9s | %8s %11s\n', 'configuration', 'TIM', 'R_TIM', 'R_eff', ...
     'T_j 1200', 'T_j 200', 'q_max W', 'T_in,max C');
 for i = 1:height(cfgs)
@@ -1158,7 +1432,7 @@ plot(ax, Dh*1e3, Nmax, '-', 'Color', C.ink2, 'LineWidth', 1.25);
 dP = G.dP;  dP(~G.feasible) = NaN;
 contour(ax, X, Y, dP, S.dPmaxPlot*[1 1], 'LineColor', C.ink2, 'LineWidth', 1.25, 'LineStyle', '--');
 set(ax, 'XScale', 'log', 'XTick', [0.75 1 1.5 2 3 4 5], 'XLim', [0.75 5], ...
-    'YLim', [S.Nch(1) S.Nch(end)], 'YTick', 10:10:60);
+    'YLim', [S.Nch(1) S.Nch(end)], 'YTick', 10:10:70);
 plot(ax, S.DhBase*1e3, p0.Nch, 'o', 'MarkerSize', 8, 'MarkerFaceColor', C.ink1, ...
     'MarkerEdgeColor', C.surface, 'LineWidth', 1.5);
 text(ax, S.DhBase*1e3*1.06, p0.Nch, 'baseline', 'Color', C.ink1, 'FontSize', 9, 'VerticalAlignment', 'middle');
@@ -1192,8 +1466,9 @@ ylabel(ax, 'Thermal resistance, junction to coolant inlet  [K/W]', 'Color', C.in
 lg = legend(flip(b), flip(names), 'Location', 'eastoutside', 'Box', 'off');
 lg.TextColor = C.ink2;  lg.FontSize = 9;
 title(ax, 'Where the resistance sits: TSC vs. BSC, each with its best admissible insulating TIM', 'Color', C.ink1);
-subtitle(ax, sprintf(['Baseline channels (20 x 2 x 5 mm). Bar totals are R_{eff} [K/W]; T_j = %g \\circC + q R_{eff}. ', ...
-    'IMS dielectric values are assumed.'], p0.Tin), 'Color', C.ink2);
+subtitle(ax, {sprintf('2 x 3 cluster, %s, plate %.0f x %.0f mm, baseline channels (%d x 2 x 5 mm); hottest device.', ...
+    p0.layout.label, p0.Wcp*1e3, p0.L*1e3, p0.Nch), sprintf(['Bar totals are R_{eff} [K/W]; T_j = %g \\circC + q R_{eff}. ', ...
+    'R_{sp} includes heating by the neighboring devices. IMS dielectric values are assumed.'], p0.Tin)}, 'Color', C.ink2);
 end
 
 function fig = plotTjVsQ(Cases, cfgs, ops, p0, C)
@@ -1222,8 +1497,8 @@ ylabel(ax, 'Junction temperature T_j  [\circC]', 'Color', C.ink2);
 lab = sel.configShort + ": " + sel.timShort + "\newlineR_{eff} = " + compose("%.2f", sel.Reff) + " K/W";
 lg = legend(h, lab, 'Location', 'eastoutside', 'Box', 'off');  lg.TextColor = C.ink2;  lg.FontSize = 9;
 title(ax, 'Junction temperature vs. heat per device at the two Simulink operating points', 'Color', C.ink1);
-subtitle(ax, sprintf('Baseline channels; T_{in} = %g \\circC; q does not depend on T_j (no R_{DS(on)} feedback).', ...
-    p0.Tin), 'Color', C.ink2);
+subtitle(ax, sprintf(['Hottest device of the 2 x 3 cluster (%s), baseline channels; T_{in} = %g \\circC; ', ...
+    'q does not depend on T_j (no R_{DS(on)} feedback).'], p0.layout.label, p0.Tin), 'Color', C.ink2);
 end
 
 function fig = plotTimCatalog(TimRes, rows, ops, p0, C)
@@ -1348,8 +1623,9 @@ xlabel(ax, 'Hydraulic diameter D_h  [mm]   (channel depth fixed at 5 mm; D_h set
 ylabel(ax, 'Number of channels N_{ch}', 'Color', C.ink2);
 title(ax, sprintf('Channel geometry needed for the %s load: TSC, per-device clamping, %s', ops.short(1), ...
     rows.short(kB)), 'Color', C.ink1);
-subtitle(ax, sprintf('Black: %.1f W per device. Dotted: \\DeltaP. Dash-dot: flow regime. Grey: not shown.', ...
-    ops.qDev(1)), 'Color', C.ink2);
+subtitle(ax, {sprintf('2 x 3 cluster, %s, plate %.0f x %.0f mm; hottest device.', p0.layout.label, ...
+    p0.Wcp*1e3, p0.L*1e3), sprintf('Black: %.1f W per device. Dotted: \\DeltaP. Dash-dot: flow regime. Grey: not shown.', ...
+    ops.qDev(1))}, 'Color', C.ink2);
 end
 
 function fig = plotTradeoff(S, G, rows, ops, p0, C)
@@ -1415,12 +1691,13 @@ p0.twMin = lim.twMin;
 O.q = q;  O.op = ops.short(S.opt.iOp);  O.lim = lim;  O.mats = mats;
 O.useFmincon   = S.opt.useFmincon;
 O.variants     = ["nominal", "Gz >= " + S.opt.GzMin];
-O.todayVariant = "v2 sweep (H 5 mm, t_b 3 mm, Al)";
+O.todayVariant = "sweep (H 5 mm, t_b 3 mm, Al)";
 O.marginLabel  = sprintf("%g K margin pick", S.opt.marginK);
 O.Rtarget      = (p0.Tjmax - S.opt.marginK - p0.Tin)/q;      % R_eff that gives T_j = T_j,max - margin
-fprintf('\n=== Optimization checks ===\n');
+O.label        = p0.layout.label;
+fprintf('\n=== Optimization checks (%s) ===\n', O.label);
 
-% 0) The search/front/pick code, restricted to the v2 sweep, must reproduce BestG
+% 0) The search/front/pick code, restricted to the geometry sweep, must reproduce BestG
 checkRestrictedOptimizer(S, p0, rows, BestG);
 
 % 1) Exhaustive search per architecture x material
@@ -1430,10 +1707,10 @@ for a = 1:numel(archs)
     for m = 1:height(mats)
         p = applyArch(p0, archs(a), "none");     % the cold-plate part does not depend on the board
         p.kcp = mats.k(m);
-        O.D{a, m} = designSearch(p, S.opt.grid.N, S.opt.grid.w, S.opt.grid.H, lim, lim.tb);
+        O.D{a, m} = designSearch(p, S.opt.grid.N, S.opt.grid.w, S.opt.grid.H, lim, lim.tb, S.opt.dPmax);
     end
 end
-fprintf('  search: %d grid combinations; designs inside the limits per material: TSC %d, BSC %d\n', ...
+fprintf('  search: %d grid combinations; designs inside the limits and the dP cap per material: TSC %d, BSC %d\n', ...
     numel(S.opt.grid.N)*numel(S.opt.grid.w)*numel(S.opt.grid.H), numel(O.D{1, 1}.N), numel(O.D{2, 1}.N));
 
 % 2) Fronts for the primary configuration (TSC, per-device clamping, best admissible TIM)
@@ -1502,9 +1779,10 @@ kB = bestAdmissibleRow(rows, cfgs.compliantOnly(i));
 up = struct('Rjc', p.Rjc, 'Rpcb', pc.R, 'Rtim', rows.Rpp(kB)/timArea(p));
 end
 
-function D = designSearch(p, Ns, ws, Hs, lim, tbSpec)
-% Evaluate every (N_ch, w, H) grid design that meets the limits.
+function D = designSearch(p, Ns, ws, Hs, lim, tbSpec, dPmax)
+% Evaluate every (N_ch, w, H) grid design that meets the limits and, if given, dP <= dPmax.
 % tbSpec = [min max]: optimal base thickness per design; scalar: fixed base thickness.
+if nargin < 7, dPmax = Inf; end
 F = ["N","w","H","tb","Dh","tw","Rrest","R1D","Rsp","Rconv","Rcal","dP","VdP","Re","Gz","u","etaF","heff","regimeCode"];
 nMax = numel(Ns)*numel(ws)*numel(Hs);
 for f = F, D.(f) = NaN(nMax, 1); end
@@ -1518,16 +1796,16 @@ for N = Ns(:)'
             if H < lim.Hmin - 1e-12 || H > lim.Hmax + 1e-12 || H/w > lim.ARmax*(1 + 1e-12), continue; end
             p.Nch = N;  p.w = w;  p.H = H;
             r = coldPlateModel(p);
-            if ~r.feasible, continue; end
+            if ~r.feasible || r.dP > dPmax, continue; end     % dP does not depend on t_b
             if fixedTb
-                tb = tbSpec;  R1D = r.R1D;  Rsp = r.Rsp;
+                tb = tbSpec;  Rrest = r.Rrest;  R1D = r.R1D;  Rsp = r.Rsp;  Rcal = r.Rcal;
             else
-                [tb, R1D, Rsp] = optimalBase(p, r, tbSpec);
+                [tb, Rrest, R1D, Rsp, Rcal] = optimalBase(p, r, tbSpec);
             end
             n = n + 1;
             D.N(n) = N;  D.w(n) = w;  D.H(n) = H;  D.tb(n) = tb;  D.Dh(n) = r.Dh;  D.tw(n) = r.tw;
-            D.R1D(n) = R1D;  D.Rsp(n) = Rsp;  D.Rconv(n) = r.Rconv;  D.Rcal(n) = r.Rcal;
-            D.Rrest(n) = R1D + Rsp + r.Rconv + r.Rcal;
+            D.R1D(n) = R1D;  D.Rsp(n) = Rsp;  D.Rconv(n) = r.Rconv;  D.Rcal(n) = Rcal;
+            D.Rrest(n) = Rrest;
             D.dP(n) = r.dP;  D.VdP(n) = r.VdP;  D.Re(n) = r.Re;  D.Gz(n) = r.Gz;  D.u(n) = r.u;
             D.etaF(n) = r.etaF;  D.heff(n) = r.heff;  D.regimeCode(n) = r.regimeCode;
         end
@@ -1537,18 +1815,16 @@ for f = F, D.(f) = D.(f)(1:n); end
 D.arch = p.arch;  D.kcp = p.kcp;
 end
 
-function [tb, R1D, Rsp] = optimalBase(p, r, tbRange)
-% Base thickness that minimizes R_1D + R_sp for this geometry (h_eff does not depend on t_b).
-r1 = sqrt(r.Asrc/pi);  r2 = sqrt(r.Ap/pi);
-f  = @(t) t/(p.kcp*r.Ap) + leeRsp(r.heff, p.kcp, r1, r2, t);
-tb = fminbnd(f, tbRange(1), tbRange(2), optimset('TolX', 1e-8));
-R1D = tb/(p.kcp*r.Ap);
-Rsp = leeRsp(r.heff, p.kcp, r1, r2, tb);
-end
-
-function R = leeRsp(h, k, r1, r2, t)
-sp = spreadingLee(h, k, r1, r2, t);
-R  = sp.Rsp;
+function [tb, Rrest, R1D, Rsp, Rcal] = optimalBase(p, r, tbRange)
+% Base thickness that minimizes the hottest device's cold-plate resistance for this geometry
+% (h_eff, dP and the coolant rise do not depend on t_b; the hottest device may change with t_b).
+f  = @(t) max(mcyEval(p.mcy, t, p.kcp, r.heff) + r.devRcal);
+tb = fminbnd(f, tbRange(1), tbRange(2), optimset('TolX', 1e-6));
+theta = mcyEval(p.mcy, tb, p.kcp, r.heff);
+[Rrest, i] = max(theta + r.devRcal);
+R1D  = tb/(p.kcp*r.Ap);
+Rsp  = theta(i) - R1D - r.Rconv;
+Rcal = r.devRcal(i);
 end
 
 function idx = paretoIndices(dP, R, dPmax, mask)
@@ -1625,8 +1901,8 @@ if ~r.feasible
     e = struct('Rrest', 1e3, 'dP', 1e9, 'tb', NaN);
     return
 end
-[tb, R1D, Rsp] = optimalBase(p, r, tbRange);
-e = struct('Rrest', R1D + Rsp + r.Rconv + r.Rcal, 'dP', r.dP, 'tb', tb);
+[tb, Rrest] = optimalBase(p, r, tbRange);
+e = struct('Rrest', Rrest, 'dP', r.dP, 'tb', tb);
 end
 
 function v = fieldOf(s, f)
@@ -1710,16 +1986,15 @@ end
 if v == 2 && rec.regime == "laminar", ok = ok && rec.Gz >= S.opt.GzMin; end
 p.Nch = d.N;  p.w = d.w;  p.H = d.H;  p.tb = d.tb;
 r = coldPlateModel(p);
-r1 = sqrt(r.Asrc/pi);  r2 = sqrt(r.Ap/pi);
-Rscan = arrayfun(@(t) t/(p.kcp*r.Ap) + leeRsp(r.heff, p.kcp, r1, r2, t), linspace(lim.tb(1), lim.tb(2), 2001));
-ok = ok && r.R1D + r.Rsp <= min(Rscan) + 1e-7;
+Rscan = arrayfun(@(t) max(mcyEval(p.mcy, t, p.kcp, r.heff) + r.devRcal), linspace(lim.tb(1), lim.tb(2), 2001));
+ok = ok && r.Rrest <= min(Rscan) + 1e-7;
 if ~ok
     error('coldPlateStudy:optimizer', 'Pick "%s" (%s, %s) failed its checks.', pick.label, rec.material, rec.variant);
 end
 end
 
 function checkRestrictedOptimizer(S, p0, rows, BestG)
-% The search, front and pick code, run on the v2 sweep (same grid, depth 5 mm,
+% The search, front and pick code, run on the geometry sweep (same grid, depth 5 mm,
 % base 3 mm, Al, walls >= 0.5 mm only), must reproduce best_geometry for TSC clamped.
 p = applyArch(p0, "TSC", "none");
 lim = struct('twMin', p0.twMin, 'wMin', 0, 'Hmin', 0, 'Hmax', Inf, 'ARmax', Inf);
@@ -1738,7 +2013,7 @@ end
 if ~ok
     error('coldPlateStudy:optimizer', 'The restricted optimizer does not reproduce best_geometry (TSC clamped).');
 end
-fprintf('  PASS: restricted optimizer reproduces the v2 best-geometry table (%d budgets)\n', height(ref));
+fprintf('  PASS: restricted optimizer reproduces the best-geometry table (%d budgets)\n', height(ref));
 end
 
 function T = frontTable(O, p0)
@@ -1793,8 +2068,8 @@ function [T, Curves] = showcaseDesigns(O, S, p0, BestG, up)
 % 10 L/min, plus system curves over S.opt.VdotCurve.
 b5 = BestG(BestG.config == "TSC clamped" & BestG.design == "best, dP <= 5 kPa", :);
 list = { ...
-    "Baseline (.tex)",         1, struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb)
-    "v2 sweep, best <= 5 kPa", 1, struct('N', b5.N_ch, 'w', b5.w_mm*1e-3, 'H', p0.H, 'tb', p0.tb)};
+    baseLabel(),               1, struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb)
+    "sweep, best <= 5 kPa",    1, struct('N', b5.N_ch, 'w', b5.w_mm*1e-3, 'H', p0.H, 'tb', p0.tb)};
 for m = 1:height(O.mats)
     for lbl = [O.marginLabel, "best, dP <= 5 kPa"]
         r = O.picks(O.picks.material == O.mats.name(m) & O.picks.variant == O.variants(1) & O.picks.pick == lbl, :);
@@ -1818,10 +2093,16 @@ T = struct2table([recs{:}]');
 Curves = struct2table([crv{:}]');
 end
 
+function s = baseLabel()
+% Name of the baseline design in the showcase tables and figures.
+s = "Baseline";
+end
+
 function printOptimization(O, S, p0)
 L = O.lim;
 if O.useFmincon, solver = "fmincon (sqp)"; else, solver = "fminsearch (penalty)"; end
-fprintf('\n=== Optimization at the %s load (%.2f W per device): TSC, per-device clamping, %s ===\n', O.op, O.q, O.tim);
+fprintf('\n=== Optimization at the %s load (%.2f W per device): TSC, per-device clamping, %s, %s ===\n', ...
+    O.op, O.q, O.tim, O.label);
 fprintf('  Fixed: %g L/min, T_in = %g C; R_jc + R_TIM = %.3f K/W. Margin pick: T_j <= %g C. Refinement: %s.\n', ...
     p0.Vdot*60000, p0.Tin, O.Rup, p0.Tjmax - S.opt.marginK, solver);
 fprintf('  Limits [A]: walls >= %.2g mm, width >= %.2g mm, depth %.3g-%.3g mm, depth/width <= %g, base %.3g-%.3g mm\n', ...
@@ -1834,7 +2115,8 @@ for i = 1:height(P)
         P.variant(i), P.pick(i), P.N_ch(i), P.w_mm(i), P.H_mm(i), P.tb_mm(i), P.depth_over_width(i), P.dP_kPa(i), ...
         P.Tj_C(i), P.margin_K(i), P.Re(i), P.Gz(i), P.active(i), string(P.refined(i)));
 end
-fprintf('\n=== Best achievable per configuration (grid search, dP <= %g kPa) at the %s load ===\n', S.opt.dPmax/1e3, O.op);
+fprintf('\n=== Best achievable per configuration (grid search, dP <= %g kPa) at the %s load, %s ===\n', ...
+    S.opt.dPmax/1e3, O.op, O.label);
 A = O.allConfigs;
 fprintf('  %-16s %-21s %-10s %7s %8s %8s  %s\n', 'configuration', 'TIM', 'material', 'R_eff', 'q_max W', 'T_j C', ...
     'meets T_j,max');
@@ -1849,7 +2131,7 @@ if tf, s = "yes"; else, s = "no"; end
 end
 
 function fig = plotParetoFronts(O, S, p0, C)
-% Figure 7: lowest T_j vs. dP at the optimization load: v2 sweep vs. optimized Al and Cu.
+% Figure 7: lowest T_j vs. dP at the optimization load: geometry sweep vs. optimized Al and Cu.
 F = O.frontTable;
 fig = figure('Color', C.surface, 'Position', [60 60 1150 660]);
 ax = axes(fig);  styleAxes(ax, C);  hold(ax, 'on');
@@ -1857,7 +2139,7 @@ ax.YGrid = 'on';  ax.XGrid = 'on';  ax.XMinorGrid = 'off';  ax.XMinorTick = 'off
 h = gobjects(0);  lab = strings(0);
 t = F(F.variant == O.todayVariant, :);
 h(end+1) = plot(ax, t.dP_kPa, t.Tj_C, '-', 'Color', C.ink2, 'LineWidth', 2);
-lab(end+1) = "v2 sweep space: depth 5 mm, base 3 mm, Al";
+lab(end+1) = "sweep space: depth 5 mm, base 3 mm, Al";
 for m = 1:height(O.mats)
     for v = 1:2
         t = F(F.material == O.mats.name(m) & F.variant == O.variants(v), :);
@@ -1871,9 +2153,9 @@ for m = 1:height(O.mats)
     end
 end
 yline(ax, p0.Tjmax, '--', sprintf('T_{j,max} = %g \\circC', p0.Tjmax), 'Color', C.ink1, 'LineWidth', 1, ...
-    'LabelHorizontalAlignment', 'left', 'FontSize', 9);
+    'LabelHorizontalAlignment', 'right', 'FontSize', 9);
 yline(ax, p0.Tin + O.Rtarget*O.q, ':', sprintf('%g K margin', S.opt.marginK), 'Color', C.ink1, 'LineWidth', 1, ...
-    'LabelHorizontalAlignment', 'left', 'FontSize', 9);
+    'LabelHorizontalAlignment', 'right', 'FontSize', 9);
 for m = 1:height(O.mats)
     P = O.picks(O.picks.material == O.mats.name(m) & O.picks.variant == O.variants(1), :);
     col = C.cat(m, :);
@@ -1889,7 +2171,7 @@ for m = 1:height(O.mats)
             'VerticalAlignment', 'top', 'BackgroundColor', C.surface, 'Margin', 1);
     end
 end
-b = O.showcase(O.showcase.design == "Baseline (.tex)", :);
+b = O.showcase(O.showcase.design == baseLabel(), :);
 plot(ax, b.dP_kPa, b.Tj_C, 'o', 'MarkerSize', 9, 'MarkerFaceColor', C.ink1, 'MarkerEdgeColor', C.surface, 'LineWidth', 1.5);
 text(ax, b.dP_kPa*1.12, b.Tj_C + 0.8, 'baseline', 'Color', C.ink1, 'FontSize', 9);
 set(ax, 'XScale', 'log', 'XLim', [0.1 S.opt.dPmax/1e3], 'XTick', [0.1 0.2 0.5 1 2 5 10 20 50], ...
@@ -1901,7 +2183,8 @@ ylabel(ax, sprintf('T_j at %.1f W per device (%s)  [\\circC]', O.q, O.op), 'Colo
 lg = legend(h, lab, 'Location', 'northeast', 'Box', 'off');  lg.TextColor = C.ink2;  lg.FontSize = 9;
 title(ax, sprintf('Optimized cold plates at the %s load: TSC, per-device clamping, %s', O.op, O.tim), 'Color', C.ink1);
 L = O.lim;
-subtitle(ax, {'Lowest T_j at each pressure drop. Free: channel count, width, depth and base thickness.', ...
+subtitle(ax, {sprintf(['Lowest T_j of the hottest device at each pressure drop (2 x 3 cluster, %s). ', ...
+    'Free: channel count, width, depth and base thickness.'], O.label), ...
     sprintf('Limits [A]: walls \\geq %.1f mm, widths \\geq %.1f mm, depth \\leq %g mm, depth/width \\leq %g, base %g-%g mm.', ...
     L.twMin*1e3, L.wMin*1e3, L.Hmax*1e3, L.ARmax, L.tb(1)*1e3, L.tb(2)*1e3), ...
     'Dots: best design within 2, 5, 10, 20 and 50 kPa. Diamonds: lowest-\DeltaP design that keeps the margin.'}, ...
@@ -2015,4 +2298,55 @@ lg.Layout.Tile = 'east';  lg.TextColor = C.ink2;  lg.FontSize = 9;
 title(tl, 'Selected designs vs. coolant flow: inputs for the pump-selection step', 'Color', C.ink1, 'FontWeight', 'bold');
 subtitle(tl, ['Pressure drop covers channels, entrance and minor losses only. The rest of the coolant loop adds ', ...
     'its own curve before a pump curve is intersected.'], 'Color', C.ink2);
+end
+
+function fig = plotClusterLayout(Rc, iBest, ops, C)
+% Figure 11: plan view of the plate for each flow orientation, with the T_j of every device at the
+% first load (TSC, per-device clamping, best admissible TIM, baseline channels).
+nO = numel(Rc);
+Tall = cell2mat(cellfun(@(r) r.DevT.Tj_1200_C(r.DevT.config == "TSC clamped"), Rc, 'UniformOutput', false));
+Tlo = min(Tall);  Thi = max(Tall);
+tim = Rc{iBest}.DevT.TIM(find(Rc{iBest}.DevT.config == "TSC clamped", 1));
+Wmax = max(cellfun(@(r) r.p0.Wcp, Rc))*1e3;  Lmax = max(cellfun(@(r) r.p0.L, Rc))*1e3;
+fig = figure('Color', C.surface, 'Position', [60 60 1200 700]);
+ax = axes(fig);  hold(ax, 'on');  axis(ax, 'equal');  axis(ax, 'off');   % one axes: both plates at one scale
+for io = 1:nO
+    r = Rc{io};  p = r.p0;  lay = p.layout;
+    d = r.DevT(r.DevT.config == "TSC clamped", :);
+    W = p.Wcp*1e3;  L = p.L*1e3;  x0 = (io - 1)*(Wmax + 40);          % panel offset [mm]
+    rectangle(ax, 'Position', [x0 0 W L], 'FaceColor', C.grid, 'EdgeColor', C.muted, 'LineWidth', 1);
+    for kk = 1:p.Nch - 1                                    % walls of the baseline channels (along the flow)
+        plot(ax, x0 + kk*W/p.Nch*[1 1], [0 L], '-', 'Color', C.surface, 'LineWidth', 0.6);
+    end
+    if lay.longAlongY, tc = p.tab(2);  td = p.tab(1); else, tc = p.tab(1);  td = p.tab(2); end
+    for kk = 1:height(d)
+        xc = x0 + d.x_mm(kk);  yc = d.y_mm(kk);
+        rectangle(ax, 'Position', [xc - lay.outX*500, yc - lay.outY*500, lay.outX*1e3, lay.outY*1e3], ...
+            'EdgeColor', C.ink2, 'LineWidth', 0.75, 'LineStyle', '--');
+        f = 0.1 + 0.8*(d.Tj_1200_C(kk) - Tlo)/max(Thi - Tlo, eps);     % position on the sequential ramp
+        col = interp1(linspace(0, 1, size(C.seq, 1)), C.seq, f);
+        if d.hottest(kk), ec = C.ink1;  lw = 2.5; else, ec = C.surface;  lw = 1; end
+        rectangle(ax, 'Position', [xc - tc*500, yc - td*500, tc*1e3, td*1e3], 'FaceColor', col, ...
+            'EdgeColor', ec, 'LineWidth', lw);
+        if f > 0.55, tcol = C.surface; else, tcol = C.ink1; end
+        text(ax, xc, yc, sprintf('%.1f', d.Tj_1200_C(kk)), 'HorizontalAlignment', 'center', ...
+            'VerticalAlignment', 'middle', 'Color', tcol, 'FontSize', 9, 'FontWeight', 'bold');
+    end
+    plot(ax, x0 - [5 5], [0.15*L 0.85*L], '-', 'Color', C.ink2, 'LineWidth', 1.25);         % flow arrow
+    plot(ax, x0 - 5, 0.85*L, '^', 'MarkerSize', 7, 'MarkerFaceColor', C.ink2, 'MarkerEdgeColor', C.ink2);
+    text(ax, x0 - 8.5, L/2, 'coolant flow', 'Rotation', 90, 'HorizontalAlignment', 'center', 'Color', C.ink2, ...
+        'FontSize', 9);
+    hot = d(d.hottest, :);
+    where = sprintf('row %d, column %d', hot.row(1), hot.column(1));
+    if height(hot) > 1, where = sprintf('row %d, columns %s', hot.row(1), strjoin(string(hot.column.'), ' and ')); end
+    tag = "";  if io == iBest, tag = " (used in Figures 1-10)"; end
+    text(ax, x0 + W/2, Lmax + 10, r.label + tag, 'HorizontalAlignment', 'center', 'Color', C.ink1, 'FontSize', 10);
+    text(ax, x0 + W/2, Lmax + 4.5, sprintf('Plate %.0f x %.0f mm, %d channels. Hottest: %.1f \\circC (%s)', W, L, ...
+        p.Nch, hot.Tj_1200_C(1), where), 'HorizontalAlignment', 'center', 'Color', C.ink2, 'FontSize', 9);
+end
+set(ax, 'XLim', [-13, (nO - 1)*(Wmax + 40) + Wmax + 2], 'YLim', [-2, Lmax + 14]);
+title(ax, sprintf('Junction temperature of each device at the %s load (%.1f W per device), 2 x 3 cluster', ...
+    ops.short(1), ops.qDev(1)), 'Color', C.ink1);
+subtitle(ax, {sprintf('TSC, per-device clamping, %s, baseline channels.', tim), ...
+    'Dashed: package outlines. Filled: cooling tabs, darker = hotter. Heavy edge: hottest device.'}, 'Color', C.ink2);
 end
