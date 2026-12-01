@@ -3,7 +3,8 @@
 % (BSC, IMBG65R007M2H, TO-263-7) vs. top-side-cooled (TSC, IMDQ65R007M2H, Q-DPAK).
 % Both packages carry the same die. The six devices sit in the 2 x 3 cluster of the
 % power board (15.1 x 21.06 mm packages, 55 x 47 mm cluster); the cold plate covers
-% the cluster plus a 10 mm margin on every side.
+% the cluster plus a 10 mm margin on every side. Four coolant routes are evaluated:
+% two straight passes and two serpentines (U-turn, 3-pass); see change C7.
 %
 % Specs implemented:
 %  - cold_plate_pipeline_v2.tex: network, PCB layer, Darcy-Weisbach pressure
@@ -25,7 +26,7 @@
 % Simulink model is not available to re-evaluate. Real losses at a hot
 % junction would be higher.
 %
-% Deliberate changes vs. the .tex specs (C1-C4 change no v2 regression value; C5-C6
+% Deliberate changes vs. the .tex specs (C1-C4 change no v2 regression value; C5-C7
 % replace the v2 layout, so only the layout-independent v2 values are still tested):
 %  C1  Plate width W_cp is fixed. Wall thickness t_w = W_cp/N_ch - w, so
 %      adding channels does not also enlarge the plate.
@@ -50,6 +51,15 @@
 %      - centroid temperature of each tab (v2's conservative center value);
 %      - uniform h_eff of the last row on the plate bottom (conservative upstream);
 %      - position factor over the last row's segment; coolant rise counted per row.
+%  C7  Coolant routes. Besides the two straight passes, serpentine routes run one pass under each
+%      column of devices, joined by plenum turns in the plate's end margins: a U-turn (2 passes of
+%      3 devices, 67 x 75 mm plate) and a 3-pass serpentine (3 passes of 2, 75 x 67 mm plate).
+%      - N_ch/n_pass parallel channels carry the full flow in each pass;
+%      - each pass re-develops, because its channels start at the plenum [A]; a bound with the
+%        development continued over the whole path is reported for the key designs;
+%      - dP adds an entrance K(inf) per pass and K_turn per turn [A];
+%      - the coolant rise counts every device upstream along the path.
+%      Figures 1-11 show the straight passes only; Figures 12-14 compare all routes.
 %
 % Conventions:
 %  - [A] marks an assumed placeholder.
@@ -58,7 +68,7 @@
 %
 % Sec. 7 (optimization, settings in S.opt) works at the 1200 RPM load, for TSC
 % with per-device clamping (the only configuration that can carry it), for each
-% flow orientation.
+% coolant route.
 %  - It searches channel count, width, depth, base thickness and plate
 %    material (Al/Cu) within machined-channel limits [A].
 %  - Outputs:
@@ -89,11 +99,13 @@ S.Dh     = unique([logspace(log10(0.75e-3), log10(5e-3), 60), S.DhBase]);   % [m
 S.dPbudgets = [2 5 10 20]*1e3;   % pressure-drop budgets for the summary tables [Pa]
 S.dPmaxPlot = 50e3;              % [A] designs above this dP are greyed out in the plots [Pa]
 
-% 2 x 3 device cluster of the power board and the plate around it (changes C5, C6)
+% 2 x 3 device cluster of the power board and the plate around it (changes C5-C7)
 S.layout.outline = [15.1e-3 21.06e-3];  % package outline [m]: side along the 3-wide direction, side along the 2-wide direction
 S.layout.cluster = [55e-3 47e-3];       % cluster extent incl. gaps [m]: 3-wide direction, 2-wide direction
 S.layout.margin  = 10e-3;               % [A] plate margin around the cluster on every side [m]
-S.orientations   = [2 3];               % rows of devices along the flow: 2 (rows of 3) or 3 (rows of 2)
+% Coolant routes (change C7): devices along the flow in each column (2 = rows of 3, 3 = rows of 2), and
+% whether the route is a serpentine (one pass per device column). Straight routes first: Figures 1-11.
+S.routes = table([2; 3; 3; 2], [false; false; true; true], 'VariableNames', {'rowsAlongFlow', 'serpentine'});
 S.modes          = 100;                 % Fourier modes per direction in the spreading series
 
 % Optimization at one operating point (Sec. 7)
@@ -122,7 +134,7 @@ S.figDir = fullfile(S.here, 'figures');
 S.resDir = fullfile(S.here, 'results');
 
 %% 1) Inputs ---------------------------------------------------------------------
-p0   = baselineInputs(S);       % TSC on the cluster plate (first orientation), regression TIM, q = 100 W
+p0   = baselineInputs(S);       % TSC on the cluster plate (first route), regression TIM, q = 100 W
 ops  = operatingPoints();       % Simulink loads per device
 tcat = timCatalog();            % tim_grid.tex Sec. 8: 9 HV-insulating products
 rows = timGridRows(tcat);       % tim_grid.tex Sec. 6: 11 product/condition rows
@@ -145,23 +157,31 @@ if S.doRegression
     sprTable  = spreadingTests();                 % spreading series vs. the paper's tables, Eq. 32, a limit
 end
 
-%% 3) Each flow orientation: checks, sweep, cases, TIM grid, optimization ------------
-nO = numel(S.orientations);
+%% 3) Each coolant route: checks, sweep, cases, TIM grid, optimization -----------------
+nO = height(S.routes);
 Rc = cell(nO, 1);
 for io = 1:nO
-    po = applyOrientation(p0, S.orientations(io), S);
-    fprintf('\n######## %s: plate %.0f x %.0f mm, %d baseline channels ########\n', po.layout.label, ...
-        po.Wcp*1e3, po.L*1e3, po.Nch);
-    Rc{io} = runOrientation(S, po, ops, tcat, rows, cfgs, iRef);
+    po = applyRoute(p0, S.routes(io, :), S);
+    So = routeSettings(S, po);                % channel-count grids: multiples of the pass count
+    perPass = "";
+    if po.layout.nPass > 1, perPass = sprintf(' (%d per pass)', po.Nch/po.layout.nPass); end
+    fprintf('\n######## %s: plate %.0f x %.0f mm, %d baseline channels%s ########\n', po.layout.label, ...
+        po.Wcp*1e3, po.L*1e3, po.Nch, perPass);
+    Rc{io} = runRoute(So, po, ops, tcat, rows, cfgs, iRef);
+    Rc{io}.S = So;
 end
-% Figures 1-10 use the orientation with the lower baseline T_j (TSC, per-device clamping, first load).
+% Figures 1-11 show the straight passes (unchanged). Figures 1-10 use the straight orientation with the
+% lower baseline T_j (TSC, per-device clamping, first load).
+straight = ~S.routes.serpentine;
+Rs = Rc(straight);
 TjBase = cellfun(@(r) r.Cases.Tj_C(r.Cases.configShort == "TSC clamped" & ...
-    r.Cases.timChoice == "best admissible" & r.Cases.op == ops.short(1)), Rc);
-[~, iBest] = min(TjBase);
-B = Rc{iBest};
-printOrientations(Rc, iBest, ops, S);
+    r.Cases.timChoice == "best admissible" & r.Cases.op == ops.short(1)), Rs);
+[~, iBest] = min(TjBase);                    % index among the straight routes
+B = Rs{iBest};
+RT = routeTable(Rc, S, ops, rows, cfgs);     % key designs of every route, with the continued-development bound
+printRoutes(Rc, RT, Rs{iBest}.label, ops, S);
 
-%% 4) Figures (the better orientation; Figure 11 shows both) ------------------------
+%% 4) Figures (1-10: the better straight orientation; 11: both straight; 12-14: all routes) ---
 figs = gobjects(0);
 if S.makeFigures
     C = vizStyle();
@@ -177,43 +197,50 @@ if S.makeFigures
         figs(end+1) = plotOptimizedBreakdown(B.O, B.p0, C);
         figs(end+1) = plotSystemCurves(B.O, B.p0, C);
     end
-    figs(end+1) = plotClusterLayout(Rc, iBest, ops, C);
+    figs(end+1) = plotClusterLayout(Rs, iBest, ops, C);
+    figs(end+1) = plotRouteLayout(Rc, RT, ops, C);
+    if S.opt.enable
+        figs(end+1) = plotRouteFronts(Rc, RT, S, C);
+        figs(end+1) = plotRouteBreakdown(RT, Rc, S, C);
+    end
 end
 
-%% 5) Save outputs (every table carries an orientation column) ------------------------
+%% 5) Save outputs (every table carries a route column) --------------------------------
 if S.saveOutputs
     if ~exist(S.resDir, 'dir'), mkdir(S.resDir); end
     if ~isempty(regTable),  writetable(regTable,  fullfile(S.resDir, 'regression_v2.csv')); end
     if ~isempty(unitTable), writetable(unitTable, fullfile(S.resDir, 'unit_tests.csv')); end
     if ~isempty(sprTable),  writetable(sprTable,  fullfile(S.resDir, 'spreading_tests.csv')); end
-    writetable(stackOrientations(Rc, @(r) r.Cases),   fullfile(S.resDir, 'cases.csv'));
-    writetable(stackOrientations(Rc, @(r) r.Comp),    fullfile(S.resDir, 'architecture_comparison.csv'));
-    writetable(stackOrientations(Rc, @(r) r.BestG),   fullfile(S.resDir, 'best_geometry.csv'));
-    writetable(stackOrientations(Rc, @(r) r.TimRes),  fullfile(S.resDir, 'tim_grid_results.csv'));
-    writetable(stackOrientations(Rc, @(r) r.TimSens), fullfile(S.resDir, 'tim_sensitivity.csv'));
-    writetable(stackOrientations(Rc, @(r) r.DevT),    fullfile(S.resDir, 'device_temperatures.csv'));
+    writetable(stackRoutes(Rc, @(r) r.Cases),   fullfile(S.resDir, 'cases.csv'));
+    writetable(stackRoutes(Rc, @(r) r.Comp),    fullfile(S.resDir, 'architecture_comparison.csv'));
+    writetable(stackRoutes(Rc, @(r) r.BestG),   fullfile(S.resDir, 'best_geometry.csv'));
+    writetable(stackRoutes(Rc, @(r) r.TimRes),  fullfile(S.resDir, 'tim_grid_results.csv'));
+    writetable(stackRoutes(Rc, @(r) r.TimSens), fullfile(S.resDir, 'tim_sensitivity.csv'));
+    writetable(stackRoutes(Rc, @(r) r.DevT),    fullfile(S.resDir, 'device_temperatures.csv'));
     writetable(rows, fullfile(S.resDir, 'tim_grid_rows.csv'));
-    writetable(stackOrientations(Rc, @(r) [geometryTable(S, r.GT); geometryTable(S, r.GB)]), ...
+    writetable(stackRoutes(Rc, @(r) [geometryTable(r.S, r.GT); geometryTable(r.S, r.GB)]), ...
         fullfile(S.resDir, 'sweep_full.csv'));
+    writetable(RT, fullfile(S.resDir, 'routes.csv'));
     if S.opt.enable
-        writetable(stackOrientations(Rc, @(r) r.O.frontTable), fullfile(S.resDir, 'optimized_front.csv'));
-        writetable(stackOrientations(Rc, @(r) r.O.picks),      fullfile(S.resDir, 'optimized_picks.csv'));
-        writetable(stackOrientations(Rc, @(r) r.O.allConfigs), fullfile(S.resDir, 'optimized_all_configs.csv'));
-        writetable(stackOrientations(Rc, @(r) r.O.sysCurves),  fullfile(S.resDir, 'system_curves.csv'));
+        writetable(stackRoutes(Rc, @(r) r.O.frontTable), fullfile(S.resDir, 'optimized_front.csv'));
+        writetable(stackRoutes(Rc, @(r) r.O.picks),      fullfile(S.resDir, 'optimized_picks.csv'));
+        writetable(stackRoutes(Rc, @(r) r.O.allConfigs), fullfile(S.resDir, 'optimized_all_configs.csv'));
+        writetable(stackRoutes(Rc, @(r) r.O.sysCurves),  fullfile(S.resDir, 'system_curves.csv'));
     end
-    Orient = Rc;                                      % per-orientation results without the search arrays
+    Routes = Rc;                                      % per-route results without the search arrays
     for io = 1:nO
-        if isfield(Orient{io}.O, 'D'), Orient{io}.O = rmfield(Orient{io}.O, 'D'); end
+        if isfield(Routes{io}.O, 'D'), Routes{io}.O = rmfield(Routes{io}.O, 'D'); end
     end
     save(fullfile(S.resDir, 'coldPlateStudy.mat'), 'S', 'p0', 'ops', 'tcat', 'rows', 'cfgs', ...
-        'regTable', 'unitTable', 'sprTable', 'Orient', 'iBest');
+        'regTable', 'unitTable', 'sprTable', 'Routes', 'RT', 'iBest');
     if ~isempty(figs)
         if ~exist(S.figDir, 'dir'), mkdir(S.figDir); end
         names = ["fig1_architecture_breakdown", "fig2_Tj_vs_q", "fig3_tim_catalog", ...
                  "fig4_tim_sensitivity", "fig5_geometry_map_TSC", "fig6_thermal_hydraulic_tradeoff", ...
                  "fig7_pareto_fronts", "fig8_front_design_variables", "fig9_optimized_breakdown", ...
-                 "fig10_system_curves", "fig11_cluster_layout"];
-        if ~S.opt.enable, names = names([1:6, 11]); end
+                 "fig10_system_curves", "fig11_cluster_layout", "fig12_route_layout", ...
+                 "fig13_route_fronts", "fig14_route_breakdown"];
+        if ~S.opt.enable, names = names([1:6, 11, 12]); end
         for i = 1:numel(figs)
             exportgraphics(figs(i), fullfile(S.figDir, names(i) + ".png"), ...
                 'Resolution', 200, 'BackgroundColor', C.surface);
@@ -229,7 +256,7 @@ end
 %  ===========================================================================
 
 function p = baselineInputs(S)
-% Baseline: TSC (Q-DPAK) on the 2 x 3 cluster plate (first orientation in S), Al, the v2 channel
+% Baseline: TSC (Q-DPAK) on the 2 x 3 cluster plate (first route in S), Al, the v2 channel
 % cross-section (2 x 5 mm, ~1 mm walls), v2 Sec. 8 materials and coolant. SI units; [A] = assumed.
 p = struct();
 % Heat load
@@ -249,7 +276,7 @@ p.H     = 5e-3;       % channel depth, FIXED [m] [A]
 p.twMin = 0.5e-3;     % minimum wall between channels [m] [A]
 p.w     = 2e-3;       % channel width [m] [A]  -> D_h = 2.857 mm
 % Plate width W_cp (across the flow, FIXED: change C1), length L (along the flow) and the baseline
-% channel count N_ch = round(W_cp/3 mm) come from the cluster layout in applyOrientation().
+% channel count N_ch = round(W_cp/3 mm) (a multiple of the pass count) come from applyRoute().
 % Coolant: 50/50 water-ethylene glycol (NREL); properties quoted at 70 C
 p.Tin   = 65;         % plate inlet temperature [C]
 p.Vdot  = 10/60000;   % total flow [m^3/s] (10 L/min)
@@ -261,6 +288,11 @@ p.mu    = 1.26e-3;    % [Pa-s]
 p.frictionModel = "DW";   % "DW" Darcy-Weisbach + K(inf) (v2 default) or "MY" Muzychka-Yovanovich
 p.Kinf    = 1.25;     % laminar entrance loss K(inf) [A]
 p.Kminor  = 1.5;      % manifolds, inlet contraction, outlet expansion [A]
+p.Kturn   = 1.5;      % [A] per plenum turn of a serpentine route (change C7): outlet expansion, turn and inlet
+                      % contraction, the same lump as K_minor. With the re-entry K(inf) about 2.75 velocity heads
+                      % per turn, inside the 2.7-3.3 total loss coefficients of sharp 180-deg turns in two-pass
+                      % channels (turbulent data: Metzger et al. 1984, doi:10.1115/1.3239623; Kim & Kim 2023,
+                      % doi:10.3390/en16073050). No laminar or transitional data were found.
 p.ks      = 0;        % equivalent sand-grain roughness [m]; 0 = hydraulically smooth
 p.etaPump = 0.5;      % pump efficiency [A]
 % Model options and flag thresholds
@@ -269,7 +301,7 @@ p.uMax     = 3;           % [A] flag channel velocities above this [m/s]
 p.pitchMax = 5e-3;        % [A] flag pitch above ~half the device size (smeared fins) [m]
 % Package and layout (sets R_jc, the tab, T_j,max, the plate and the spreading-series factors)
 p.arch = "TSC";  p.board = "none";
-p = applyOrientation(p, S.orientations(1), S);
+p = applyRoute(p, S.routes(1, :), S);
 end
 
 function p = applyArch(p, arch, board)
@@ -287,21 +319,33 @@ p.Tjmax = pk.Tjmax;
 if isfield(p, 'layout'), p.mcy = spreadingFactors(p); end
 end
 
-function p = applyOrientation(p, rowsAlongFlow, S)
-% Plate, device positions and baseline channel count for one flow orientation of the cluster (C5).
-p.layout = clusterLayout(rowsAlongFlow, S.layout);
+function p = applyRoute(p, route, S)
+% Plate, device positions, coolant path and baseline channel count for one coolant route (C5, C7).
+p.layout = clusterLayout(route, S.layout);
 p.Wcp    = p.layout.W;                  % plate width across the flow, FIXED (change C1) [m]
-p.L      = p.layout.L;                  % plate and channel length along the flow [m]
-p.Nch    = round(p.Wcp/(p.w + 1e-3));   % baseline: v2 cross-section, 2 x 5 mm channels with ~1 mm walls
+p.L      = p.layout.L;                  % plate length along the flow = channel length of one pass [m]
+n        = p.layout.nPass;
+p.Nch    = n*round(p.Wcp/(n*(p.w + 1e-3)));   % baseline: v2 cross-section, 2 x 5 mm channels, ~1 mm walls
 p.modes  = S.modes;
 p = applyArch(p, p.arch, p.board);      % attaches the spreading-series factors for this plate
 end
 
-function lay = clusterLayout(rowsAlongFlow, Ls)
-% 2 x 3 cluster of the power board (change C5). Ls.outline = package outline [side along the
+function So = routeSettings(S, p)
+% Channel-count grids of the sweep and the optimizer for one route: multiples of the pass count (C7).
+n  = p.layout.nPass;
+So = S;
+So.Nch        = S.Nch(mod(S.Nch, n) == 0);
+So.opt.grid.N = S.opt.grid.N(mod(S.opt.grid.N, n) == 0);
+end
+
+function lay = clusterLayout(route, Ls)
+% 2 x 3 cluster of the power board (changes C5, C7). Ls.outline = package outline [side along the
 % 3-wide direction, side along the 2-wide direction]; Ls.cluster = cluster extent incl. gaps;
 % Ls.margin = plate margin on every side. x runs across the flow and y along it (inlet at y = 0),
-% both from the plate corner. Devices are numbered row by row from the inlet: (row - 1)*nCols + col.
+% both from the plate corner. Devices are numbered row by row from y = 0: (row - 1)*nCols + col.
+% route.rowsAlongFlow: devices along the flow in each column (2 or 3). route.serpentine: one pass
+% under each device column, joined by plenum turns at the plate ends; pass 1 runs +y, pass 2 -y, ...
+rowsAlongFlow = route.rowsAlongFlow;
 o = Ls.outline;  cl = Ls.cluster;  m = Ls.margin;
 pitch3 = o(1) + (cl(1) - 3*o(1))/2;              % center pitch along the 3-wide direction [m]
 pitch2 = o(2) + (cl(2) - 2*o(2));                % center pitch along the 2-wide direction [m]
@@ -322,9 +366,34 @@ lay.x = reshape(xs(lay.col), [], 1);
 lay.y = reshape(ys(lay.row), [], 1);
 lay.rowsAlongFlow = rowsAlongFlow;  lay.nRows = nRows;  lay.nCols = nCols;
 lay.longAlongY = lay.outY > lay.outX;            % the tab's long side follows the 21.06 mm package side [A]
-lay.Sseg = [(ys(end - 1) + ys(end))/2, lay.L]/lay.L;   % last row's flow segment, mid-gap to outlet (normalized)
-lay.calFactor = (lay.row - 1)*nCols + nCols/2;   % devices upstream + half of the own row (v2 Sec. 4, per row)
-lay.label = string(sprintf('%d rows of %d along the flow', nRows, nCols));
+lay.serpentine = route.serpentine;
+if ~route.serpentine                             % one straight pass across the whole plate
+    lay.nPass   = 1;
+    lay.pass    = ones(size(lay.row));
+    lay.station = lay.row;                       % order along the flow
+    lay.Sseg = [(ys(end - 1) + ys(end))/2, lay.L]/lay.L;   % last row's flow segment, mid-gap to outlet (normalized)
+    lay.SsegCont  = lay.Sseg;
+    lay.calFactor = (lay.row - 1)*nCols + nCols/2;   % devices upstream + half of the own row (v2 Sec. 4, per row)
+    lay.label = string(sprintf('%d rows of %d along the flow', nRows, nCols));
+else                                             % serpentine: one pass per device column (change C7)
+    lay.nPass   = nCols;
+    lay.pass    = lay.col;
+    up = mod(lay.pass, 2) == 1;                  % odd passes run +y, even passes -y
+    lay.station = lay.row;
+    lay.station(~up) = nRows + 1 - lay.row(~up); % order within the pass, along its flow
+    lay.calFactor = (lay.pass - 1)*nRows + lay.station - 1/2;   % devices upstream along the path + half of its own
+    sp = sort(ys);                               % stations of the last pass in its own flow coordinate
+    if mod(nCols, 2) == 0, sp = sort(lay.L - ys); end
+    sLast = (sp(end - 1) + sp(end))/2;           % the last station's segment starts mid-gap
+    lay.Sseg     = [sLast, lay.L]/lay.L;         % nominal: each pass re-develops after its plenum
+    lay.SsegCont = [(nCols - 1)*lay.L + sLast, nCols*lay.L]/(nCols*lay.L);   % bound: development continued
+    if nCols == 2
+        lay.label = string(sprintf('U-turn: 2 passes of %d devices', nRows));
+    else
+        lay.label = string(sprintf('Serpentine: %d passes of %d devices', nCols, nRows));
+    end
+end
+lay.devFactor = 1;   % development length = devFactor*L: 1 = each pass re-develops; nPass = continued (bound)
 end
 
 function pk = packageData(arch)
@@ -496,7 +565,7 @@ r.Rplate  = 1/(c.mdot*p.cp*(1 - exp(-r.NTU)));
 
 % Flags (C4)
 r.flagLowGz  = c.regimeCode == 1 && c.Gz < 100;   % Leveque less accurate below Gz ~ 100
-r.flagThDev  = c.regimeCode == 1 && p.L > c.Lt;   % laminar flow thermally developed
+r.flagThDev  = c.regimeCode == 1 && developLength(p) > c.Lt;   % laminar flow thermally developed
 r.flagHighU  = c.u > p.uMax;
 r.flagCoarse = g.pitch > p.pitchMax;
 end
@@ -506,9 +575,24 @@ function A = timArea(p)
 if p.arch == "TSC", A = p.Acase; else, A = p.pcb.Apad; end
 end
 
+function L = developLength(p)
+% Length over which the thermal boundary layer develops: one pass when every pass re-develops after
+% its plenum (nominal), the whole path for the continued-development bound (change C7).
+L = p.layout.devFactor*p.L;
+end
+
+function p = continuedDevelopment(p)
+% Bound for a serpentine route (change C7): the boundary layer keeps developing through the turns,
+% over the whole path n_pass*L, with the last station's segment of that path. Hydraulics unchanged.
+p.layout.devFactor = p.layout.nPass;
+p.layout.Sseg      = p.layout.SsegCont;
+end
+
 function g = channelGeometry(p)
-% N_ch rectangular channels w x H across a plate of FIXED width W_cp (C1).
+% N_ch rectangular channels w x H across a plate of FIXED width W_cp (C1); N_ch/n_pass of them in
+% parallel in each pass of a serpentine route (C7).
 g.Nch   = p.Nch;
+g.Npar  = p.Nch/p.layout.nPass;           % parallel channels carrying the full flow [-]
 g.w     = p.w;
 g.H     = p.H;
 g.Ac    = p.w*p.H;                        % flow area of one channel [m^2]
@@ -517,19 +601,21 @@ g.Dh    = 4*g.Ac/g.P;                     % hydraulic diameter [m]
 g.epsCh = min(p.w, p.H)/max(p.w, p.H);    % channel aspect ratio (<= 1)
 g.pitch = p.Wcp/p.Nch;
 g.tw    = g.pitch - p.w;                  % wall (fin) thickness [m]
-g.feasible = g.tw >= p.twMin - 1e-12;
+g.feasible = g.tw >= p.twMin - 1e-12 && mod(p.Nch, p.layout.nPass) == 0;
 g.Atim  = timArea(p);                     % TIM area [m^2]
 g.Asrc  = g.Atim;                         % heat source area for the base spreading (v2 Sec. 3.4)
 g.Ap    = p.Wcp*p.L/p.Ndev;               % plate area per device; splits R_1D and R_conv [m^2]
 end
 
 function c = channelFlowNu(p, g)
-% Flow, regime and mean Nusselt numbers (v2 Sec. 4), with change C2.
+% Flow, regime and mean Nusselt numbers (v2 Sec. 4), with changes C2 and C7 (N_par channels in
+% parallel; development over one pass, or over the whole path for the bound).
 c.mdot = p.rho*p.Vdot;
-c.u    = p.Vdot/(p.Nch*g.Ac);             % mean channel velocity [m/s]
-c.Re   = 4*c.mdot/(p.mu*p.Nch*g.P);       % = rho*u*D_h/mu
+c.u    = p.Vdot/(g.Npar*g.Ac);            % mean channel velocity [m/s]
+c.Re   = 4*c.mdot/(p.mu*g.Npar*g.P);      % = rho*u*D_h/mu
 c.Pr   = p.mu*p.cp/p.kf;
-c.Gz   = g.Dh*c.Re*c.Pr/p.L;
+Ld     = developLength(p);                % development length [m] (= L for a straight pass)
+c.Gz   = g.Dh*c.Re*c.Pr/Ld;
 c.NuFd = nuFd(g.epsCh);                   % Shah & London, H1
 c.SN   = positionFactor(p.layout.Sseg(1), p.layout.Sseg(2));   % last row, local h ~ x^(-1/3)
 if p.levequeShape, shape = (fReFanning(g.epsCh)/16)^(1/3); else, shape = 1; end
@@ -537,18 +623,18 @@ ReL = 2300;  ReT = 4000;
 if c.Re < ReL
     c.regimeCode = 1;  c.gamma = 0;
     c.Lh = 0.05*c.Re*g.Dh;  c.Lt = c.Lh*c.Pr;
-    [c.NuMean, c.NuDev] = nuLaminar(c.Re, c.Pr, g.Dh, p.L, c.NuFd, c.SN, shape);
+    [c.NuMean, c.NuDev] = nuLaminar(c.Re, c.Pr, g.Dh, Ld, c.NuFd, c.SN, shape);
 elseif c.Re < ReT
     c.regimeCode = 2;  c.gamma = (c.Re - ReL)/(ReT - ReL);
     c.Lh = 10*g.Dh;  c.Lt = 10*g.Dh;
-    [NmL, NdL] = nuLaminar(ReL, c.Pr, g.Dh, p.L, c.NuFd, c.SN, shape);
-    NuT = nuGnielinski(ReT, c.Pr, g.Dh, p.L, p.ks);
+    [NmL, NdL] = nuLaminar(ReL, c.Pr, g.Dh, Ld, c.NuFd, c.SN, shape);
+    NuT = nuGnielinski(ReT, c.Pr, g.Dh, Ld, p.ks);
     c.NuMean = (1 - c.gamma)*NmL + c.gamma*NuT;      % Gnielinski (2013) blend
     c.NuDev  = (1 - c.gamma)*NdL + c.gamma*NuT;      % C2
 else
     c.regimeCode = 3;  c.gamma = 1;
     c.Lh = 10*g.Dh;  c.Lt = 10*g.Dh;
-    c.NuMean = nuGnielinski(c.Re, c.Pr, g.Dh, p.L, p.ks);
+    c.NuMean = nuGnielinski(c.Re, c.Pr, g.Dh, Ld, p.ks);
     c.NuDev  = c.NuMean;                             % S = 1 outside the laminar branch
 end
 c.S    = c.NuDev/c.NuMean;                % effective position factor
@@ -599,9 +685,12 @@ fn.heff = h*(g.w + 2*fn.etaF*g.H)/(g.w + g.tw);
 end
 
 function hd = pressureDrop(p, g, c)
-% v2 Sec. 5: dP = (f_D*L/D_h + K(inf) + K_minor)*rho*u^2/2, with change C3.
-% "MY": Muzychka-Yovanovich apparent friction (developing laminar flow),
+% v2 Sec. 5: dP = (f_D*L/D_h + K(inf) + K_minor)*rho*u^2/2, with change C3. A serpentine route (C7)
+% has n_pass passes of length L, each re-developing after its plenum, and n_pass - 1 turns:
+% dP = (f_D*n_pass*L/D_h + n_pass*K(inf) + K_minor + (n_pass - 1)*K_turn)*rho*u^2/2.
+% "MY": Muzychka-Yovanovich apparent friction (developing laminar flow, per pass),
 % which already contains the entrance effect, so K(inf) is not added.
+n     = p.layout.nPass;
 fLam  = @(Re) 4*fReFanning(g.epsCh)/Re;                % fully developed laminar, Darcy
 fTurb = @(Re) haalandDarcy(Re, p.ks, g.Dh);
 if p.frictionModel == "MY"
@@ -616,11 +705,12 @@ switch c.regimeCode
     case 3, hd.fD = fTurb(c.Re);
 end
 qdyn       = p.rho*c.u^2/2;
-hd.dPfric  = hd.fD*(p.L/g.Dh)*qdyn;       % channel friction [Pa]
-hd.dPent   = Kent*qdyn;                   % entrance [Pa]
+hd.dPfric  = hd.fD*(n*p.L/g.Dh)*qdyn;     % channel friction over every pass [Pa]
+hd.dPent   = n*Kent*qdyn;                 % entrance of every pass [Pa]
 hd.dPminor = p.Kminor*qdyn;               % manifolds etc. [Pa]
+hd.dPturn  = (n - 1)*p.Kturn*qdyn;        % plenum turns of a serpentine route [Pa]
 hd.dPch    = hd.dPfric + hd.dPent;        % channels only
-hd.dP      = hd.dPch + hd.dPminor;
+hd.dP      = hd.dPch + hd.dPminor + hd.dPturn;
 hd.VdP     = p.Vdot*hd.dP;                % ideal hydraulic power [W]
 hd.Ppump   = hd.VdP/p.etaPump;
 end
@@ -913,7 +1003,8 @@ end
 end
 
 function modelChecks(p0, r0)
-% Limit, continuity, consistency and spreading-series checks for one orientation; error() if any fails.
+% Limit, continuity, consistency, spreading-series and coolant-path checks for one route; error() if
+% any fails.
 fprintf('\n=== Model checks (%s) ===\n', p0.layout.label);
 ok = true;
 % (a) Duct limits
@@ -922,7 +1013,7 @@ ok = checkLine('Nu_fd, parallel plates = 8.235', abs(nuFd(0)/8.235 - 1), 1e-9)  
 ok = checkLine('(fRe)_D, square duct = 56.91',   abs(4*fReFanning(1)/56.91 - 1), 0.005) && ok;
 % (b) Continuity across the regime boundaries (changes C2, C3)
 for chk = [20 2300; 8 4000]'
-    N = chk(1);  ReB = chk(2);
+    ReB = chk(2);  N = continuityN(p0, ReB, chk(1));
     DhB = DhAtRe(p0, N, ReB);
     a = evalGeom(p0, N, DhB*(1 + 1e-4));
     b = evalGeom(p0, N, DhB*(1 - 1e-4));
@@ -941,10 +1032,12 @@ mirX = arrayfun(@(i) find(abs(lay.x - (p0.Wcp - lay.x(i))) < 1e-9 & abs(lay.y - 
 mirY = arrayfun(@(i) find(abs(lay.y - (p0.L - lay.y(i))) < 1e-9 & abs(lay.x - lay.x(i)) < 1e-9), (1:n)');
 ok = checkLine('spreading: mirror-image devices have equal temperatures', ...
     max(abs([th - th(mirX); th - th(mirY)])./[th; th]), 1e-9) && ok;
+% Truncation: the high modes do not depend on h or t_b (phi -> 1 once zeta*t >> 1), so the error is a
+% fixed temperature offset per plate and tab layout; it is checked in kelvin at the test load.
 p2 = p0;  p2.modes = 2*p0.modes;  p2 = applyArch(p2, p2.arch, p2.board);
 r2 = coldPlateModel(p2);
-ok = checkLine(sprintf('spreading: %d vs. %d modes, hottest device R_rest', p0.modes, p2.modes), ...
-    abs(r0.Rrest/r2.Rrest - 1), 0.002) && ok;
+ok = checkLine(sprintf('spreading: %d vs. %d modes, hottest device T_j at %g W [K]', p0.modes, p2.modes, p0.q), ...
+    p0.q*abs(r0.Rrest - r2.Rrest), 0.1) && ok;
 % (e) Information only: Lee et al. (1995, circular source) for one centered tab on the same plate
 src = struct('Q', 1, 'c', p0.tab(1), 'd', p0.tab(2), 'X', p0.Wcp/2, 'Y', p0.L/2);
 Rs  = mcyEval(mcyPrecompute(p0.Wcp, p0.L, src, p0.modes, "centroid"), p0.tb, p0.kcp, r0.heff) ...
@@ -952,6 +1045,28 @@ Rs  = mcyEval(mcyPrecompute(p0.Wcp, p0.L, src, p0.modes, "centroid"), p0.tb, p0.
 lee = spreadingLee(r0.heff, p0.kcp, sqrt(r0.Atim/pi), sqrt(p0.Wcp*p0.L/pi), p0.tb);
 fprintf('  info: one centered tab on this plate: R_s = %.4f K/W (rectangular series, centroid) vs. %.4f K/W (Lee, center)\n', ...
     Rs, lee.Rsp);
+% (f) Serpentine routes (change C7): with development continued through the turns, the folded path
+% must equal one straight pass of the same length and channels; the devices must be in series.
+if lay.nPass > 1
+    np = lay.nPass;
+    pf = continuedDevelopment(p0);                          % folded path, development continued
+    pu = pf;  pu.Wcp = p0.Wcp/np;  pu.L = np*p0.L;  pu.Nch = p0.Nch/np;
+    pu.layout.nPass = 1;  pu.layout.devFactor = 1;          % unfolded: one straight pass (same segment)
+    gf = channelGeometry(pf);  cf = channelFlowNu(pf, gf);  ff = finEfficiency(pf, gf, cf.hN);  hf = pressureDrop(pf, gf, cf);
+    gu = channelGeometry(pu);  cu = channelFlowNu(pu, gu);  fu = finEfficiency(pu, gu, cu.hN);  hu = pressureDrop(pu, gu, cu);
+    va = [cf.Re, cf.Gz, cf.NuDev, cf.hN, ff.heff, hf.dPfric, hf.dPent/np];
+    vb = [cu.Re, cu.Gz, cu.NuDev, cu.hN, fu.heff, hu.dPfric, hu.dPent];
+    ok = checkLine(sprintf('%d passes = one straight pass of %.0f mm (%d channels): Re, Gz, Nu, h, h_eff, dP', ...
+        np, pu.L*1e3, pu.Nch), max(abs(va./vb - 1)), 1e-12) && ok;
+    pathOK = max(abs(sort(lay.calFactor(:)).' - ((1:numel(lay.calFactor)) - 1/2))) < 1e-12;
+    for k = 1:np                                            % stations follow the alternating pass direction
+        i = find(lay.pass == k);
+        [~, o] = sort(lay.y(i));
+        if mod(k, 2) == 0, o = flip(o); end
+        pathOK = pathOK && isequal(lay.station(i(o)), (1:numel(i))');
+    end
+    ok = checkLine('coolant path: all devices in series, passes alternate direction', double(~pathOK), 0) && ok;
+end
 if ok
     fprintf('  PASS: all model checks.\n');
 else
@@ -966,10 +1081,23 @@ fprintf('  %-72s %9.2e  (tol %.0e)  %s\n', name, err, tol, verdict);
 end
 
 function Dh = DhAtRe(p, N, Re)
-% D_h (at fixed depth H) that puts the flow exactly at Re for N channels.
-P  = 4*p.rho*p.Vdot/(p.mu*N*Re);
+% D_h (at fixed depth H) that puts the flow exactly at Re for N channels (N/n_pass in parallel).
+P  = 4*p.rho*p.Vdot/(p.mu*(N/p.layout.nPass)*Re);
 w  = P/2 - p.H;
 Dh = 4*w*p.H/P;
+end
+
+function N = continuityN(p, Re, N0)
+% Channel count for a continuity check at Re: the smallest multiple of n_pass, from N0 up, whose
+% walls stay >= 1.05 t_w,min (a straight pass keeps N0 = 20 and 8).
+n = p.layout.nPass;
+N = n*ceil(N0/n);
+while true
+    w = widthFromDh(DhAtRe(p, N, Re), p.H);
+    if w <= 0, error('coldPlateStudy:checks', 'No feasible channel count for the continuity check at Re = %g.', Re); end
+    if p.Wcp/N - w >= 1.05*p.twMin, break; end
+    N = N + n;
+end
 end
 
 function r = evalGeom(p, N, Dh)
@@ -987,8 +1115,8 @@ end
 %  Cases, sweeps and tables
 %  ===========================================================================
 
-function Rr = runOrientation(S, p0, ops, tcat, rows, cfgs, iRef)
-% Checks, geometry sweep, architecture cases, TIM grid and optimization for one flow orientation.
+function Rr = runRoute(S, p0, ops, tcat, rows, cfgs, iRef)
+% Checks, geometry sweep, architecture cases, TIM grid and optimization for one coolant route.
 r0 = coldPlateModel(p0);                      % baseline point: TSC, regression TIM, q = 100 W
 if S.doChecks, modelChecks(p0, r0); end
 tic;
@@ -1019,27 +1147,93 @@ Rr = struct('label', p0.layout.label, 'p0', p0, 'r0', r0, 'GT', GT, 'GB', GB, 'i
     'Cases', Cases, 'Comp', Comp, 'BestG', BestG, 'TimRes', TimRes, 'TimSens', TimSens, 'DevT', DevT, 'O', O);
 end
 
-function printOrientations(Rc, iBest, ops, S)
-% Side-by-side summary of the two flow orientations.
-fprintf('\n=== Flow orientations (TSC, per-device clamping, best admissible TIM, %s load) ===\n', ops.short(1));
+function T = routeTable(Rc, S, ops, rows, cfgs)
+% Key designs of every coolant route (change C7) at the optimization load, TSC with per-device clamping
+% and its best admissible TIM: the baseline channels and, with the optimizer, the Al and Cu margin
+% picks and the best designs within 5 kPa and within the dP cap. Serpentine routes are re-evaluated,
+% at the same design, with the development continued through the turns (the bound).
+q  = ops.qDev(S.opt.iOp);
+iP = find(cfgs.short == "TSC clamped");
+mats = S.opt.materials;
+cells = {};
 for io = 1:numel(Rc)
-    r = Rc{io};  lay = r.p0.layout;
-    c = r.Cases(r.Cases.configShort == "TSC clamped" & r.Cases.timChoice == "best admissible" & ...
-        r.Cases.op == ops.short(1), :);
-    fprintf('  %-27s plate %2.0f x %2.0f mm, %2d channels: R_eff %.3f K/W, T_j %.1f C (hottest: row %d, column %d)\n', ...
-        r.label, r.p0.Wcp*1e3, r.p0.L*1e3, r.p0.Nch, c.Reff, c.Tj_C, lay.row(c.hotDevice), lay.col(c.hotDevice));
-    if ~S.opt.enable, continue; end
-    P = r.O.picks(r.O.picks.variant == r.O.variants(1), :);
-    for m = 1:height(r.O.mats)
-        a = P(P.material == r.O.mats.name(m) & P.pick == r.O.marginLabel, :);
-        b = P(P.material == r.O.mats.name(m) & P.pick == "best, dP <= 5 kPa", :);
-        dPm = NaN;  if ~isempty(a), dPm = a.dP_kPa(1); end
-        Tj5 = NaN;  if ~isempty(b), Tj5 = b.Tj_C(1); end
-        fprintf('      optimized %-10s %s at %.2f kPa; best within 5 kPa: T_j %.1f C\n', r.O.mats.name(m), ...
-            r.O.marginLabel, dPm, Tj5);
+    R = Rc{io};  p0 = R.p0;  lay = p0.layout;
+    up = upstreamResistance(p0, cfgs, rows, iP);
+    list = {baseLabel(), mats.name(mats.k == p0.kcp), struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb), p0.kcp};
+    if S.opt.enable
+        P = R.O.picks(R.O.picks.variant == R.O.variants(1), :);
+        for m = 1:height(mats)
+            for lbl = [R.O.marginLabel, "best, dP <= 5 kPa", sprintf("max margin, dP <= %g kPa", S.opt.dPmax/1e3)]
+                k = find(P.material == mats.name(m) & P.pick == lbl, 1);
+                if isempty(k), continue; end
+                d = struct('N', P.N_ch(k), 'w', P.w_mm(k)*1e-3, 'H', P.H_mm(k)*1e-3, 'tb', P.tb_mm(k)*1e-3);
+                list(end+1, :) = {mats.short(m) + ": " + lbl, mats.name(m), d, mats.k(m)};   %#ok<AGROW>
+            end
+        end
+    end
+    for j = 1:size(list, 1)
+        p = applyArch(p0, "TSC", "none");  p.kcp = list{j, 4};
+        info = struct('route', R.label, 'passes', lay.nPass, 'design', list{j, 1}, 'material', list{j, 2});
+        [rec, r] = designRecord(p, list{j, 3}, up, q, info);
+        rec.ch_per_pass = rec.N_ch/lay.nPass;
+        rec.dPturn_kPa  = r.dPturn/1e3;
+        rec.hot_device  = r.iHot;
+        rec.hot_pass    = lay.pass(r.iHot);
+        rec.hot_station = lay.station(r.iHot);
+        rec.Tj_continued_C = NaN;  rec.dTj_continued_K = NaN;
+        if lay.nPass > 1
+            b = designRecord(continuedDevelopment(p), list{j, 3}, up, q, info);
+            rec.Tj_continued_C  = b.Tj_C;
+            rec.dTj_continued_K = b.Tj_C - rec.Tj_C;
+        end
+        cells{end+1} = rec;                                                         %#ok<AGROW>
     end
 end
-fprintf('  Figures 1-10 use: %s\n', Rc{iBest}.label);
+T = struct2table([cells{:}]');
+end
+
+function printRoutes(Rc, RT, bestLabel, ops, S)
+% Side-by-side summary of the coolant routes (change C7) from the route table.
+fprintf('\n=== Coolant routes (TSC, per-device clamping, best admissible TIM, %s load) ===\n', ops.short(S.opt.iOp));
+for io = 1:numel(Rc)
+    r = Rc{io};  lay = r.p0.layout;
+    t = RT(RT.route == r.label, :);
+    b = t(t.design == baseLabel(), :);
+    perPass = "";  if lay.nPass > 1, perPass = sprintf(', %d per pass', b.ch_per_pass); end
+    if lay.nPass > 1
+        hot = sprintf('pass %d, device %d of %d', b.hot_pass, b.hot_station, lay.nRows);
+    else
+        hot = sprintf('row %d, column %d', lay.row(b.hot_device), lay.col(b.hot_device));
+    end
+    fprintf('  %-34s plate %2.0f x %2.0f mm, %2d channels%s: Re %4.0f, dP %5.2f kPa, R_eff %.3f K/W, T_j %.1f C (hottest: %s)\n', ...
+        r.label, r.p0.Wcp*1e3, r.p0.L*1e3, b.N_ch, perPass, b.Re, b.dP_kPa, b.Reff, b.Tj_C, hot);
+    if lay.nPass > 1
+        fprintf('      development continued through the turns (bound): baseline T_j %+.1f K\n', b.dTj_continued_K);
+    end
+    if ~S.opt.enable, continue; end
+    for m = 1:height(S.opt.materials)
+        s = S.opt.materials.short(m);
+        a = t(t.design == s + ": " + r.O.marginLabel, :);
+        c = t(t.design == s + ": best, dP <= 5 kPa", :);
+        e = t(t.design == s + ": " + sprintf("max margin, dP <= %g kPa", S.opt.dPmax/1e3), :);
+        dPm = NaN;  if ~isempty(a), dPm = a.dP_kPa(1); end
+        Tj5 = NaN;  if ~isempty(c), Tj5 = c.Tj_C(1); end
+        TjX = NaN;  dPX = NaN;  if ~isempty(e), TjX = e.Tj_C(1);  dPX = e.dP_kPa(1); end
+        fprintf('      optimized %-10s %s at %.2f kPa; best within 5 kPa: T_j %.1f C; best within %g kPa: T_j %.1f C at %.1f kPa\n', ...
+            S.opt.materials.name(m), r.O.marginLabel, dPm, Tj5, S.opt.dPmax/1e3, TjX, dPX);
+        if lay.nPass > 1
+            fprintf('      %-10s bound: margin pick %+.1f K, best within 5 kPa %+.1f K, best within %g kPa %+.1f K\n', ...
+                S.opt.materials.short(m), fieldOr(a, 'dTj_continued_K'), fieldOr(c, 'dTj_continued_K'), ...
+                S.opt.dPmax/1e3, fieldOr(e, 'dTj_continued_K'));
+        end
+    end
+end
+fprintf('  Figures 1-10 use: %s. Figure 11: the straight passes. Figures 12-14: all routes.\n', bestLabel);
+end
+
+function v = fieldOr(t, f)
+% First value of column f of table t, or NaN for an empty table.
+if isempty(t), v = NaN; else, v = t.(f)(1); end
 end
 
 function T = deviceTemperatures(p0, cfgs, rows, ops)
@@ -1059,6 +1253,8 @@ for i = 1:height(cfgs)
         recs(n).device    = d;
         recs(n).row       = lay.row(d);
         recs(n).column    = lay.col(d);
+        recs(n).pass      = lay.pass(d);           % coolant pass (1 for a straight route)
+        recs(n).station   = lay.station(d);        % order along the pass's flow
         recs(n).x_mm      = lay.x(d)*1e3;
         recs(n).y_mm      = lay.y(d)*1e3;
         recs(n).Rsp       = r.devTheta(d) - r.R1D - r.Rconv;
@@ -1072,12 +1268,12 @@ end
 T = struct2table(recs);
 end
 
-function T = stackOrientations(Rc, getter)
-% One table from every orientation, stacked, with the orientation in the first column.
+function T = stackRoutes(Rc, getter)
+% One table from every coolant route, stacked, with the route in the first column.
 parts = cell(numel(Rc), 1);
 for io = 1:numel(Rc)
     t = getter(Rc{io});
-    parts{io} = addvars(t, repmat(Rc{io}.label, height(t), 1), 'Before', 1, 'NewVariableNames', 'orientation');
+    parts{io} = addvars(t, repmat(Rc{io}.label, height(t), 1), 'Before', 1, 'NewVariableNames', 'route');
 end
 T = vertcat(parts{:});
 end
@@ -1864,9 +2060,10 @@ function [d, refined] = refinePick(p, d0, pick, Rup, Rtarget, lim, useFmincon)
 % stays optimal inside every evaluation. A result is kept only if it is
 % feasible and better than the grid pick.
 d = d0;  refined = false;
-for N = d0.N + (-1:1)
+np = p.layout.nPass;                                 % channel counts stay multiples of the pass count (C7)
+for N = d0.N + np*(-1:1)
     ubw = p.Wcp/N - lim.twMin;                       % widest channel that leaves the minimum wall
-    if N < 2 || ubw < lim.wMin, continue; end
+    if N < max(2, np) || ubw < lim.wMin, continue; end
     lb = [lim.wMin, lim.Hmin]*1e3;  ub = [ubw, lim.Hmax]*1e3;   % design vector x = [w H] in mm
     x0 = min(max([d0.w, d0.H]*1e3, lb), ub);
     ev = @(x) evalDesign(p, N, x(1)*1e-3, x(2)*1e-3, lim.tb);
@@ -1938,8 +2135,8 @@ end
 x = x0 + lo*(x - x0);
 end
 
-function rec = designRecord(p, d, up, q, info)
-% Full coldPlateModel evaluation of one design (d: N, w, H, tb) as a table row.
+function [rec, r] = designRecord(p, d, up, q, info)
+% Full coldPlateModel evaluation of one design (d: N, w, H, tb) as a table row (r: the model output).
 p.Nch = d.N;  p.w = d.w;  p.H = d.H;  p.tb = d.tb;
 r = coldPlateModel(p);
 if ~r.feasible, error('coldPlateStudy:optimizer', 'A selected design is infeasible.'); end
@@ -2067,9 +2264,10 @@ function [T, Curves] = showcaseDesigns(O, S, p0, BestG, up)
 % the optimized Al/Cu margin picks and 5 kPa picks. Each is evaluated at
 % 10 L/min, plus system curves over S.opt.VdotCurve.
 b5 = BestG(BestG.config == "TSC clamped" & BestG.design == "best, dP <= 5 kPa", :);
-list = { ...
-    baseLabel(),               1, struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb)
-    "sweep, best <= 5 kPa",    1, struct('N', b5.N_ch, 'w', b5.w_mm*1e-3, 'H', p0.H, 'tb', p0.tb)};
+list = {baseLabel(), 1, struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb)};
+if ~isempty(b5)                % a serpentine's sweep space may have no design within 5 kPa
+    list(end+1, :) = {"sweep, best <= 5 kPa", 1, struct('N', b5.N_ch, 'w', b5.w_mm*1e-3, 'H', p0.H, 'tb', p0.tb)};
+end
 for m = 1:height(O.mats)
     for lbl = [O.marginLabel, "best, dP <= 5 kPa"]
         r = O.picks(O.picks.material == O.mats.name(m) & O.picks.variant == O.variants(1) & O.picks.pick == lbl, :);
@@ -2349,4 +2547,224 @@ title(ax, sprintf('Junction temperature of each device at the %s load (%.1f W pe
     ops.short(1), ops.qDev(1)), 'Color', C.ink1);
 subtitle(ax, {sprintf('TSC, per-device clamping, %s, baseline channels.', tim), ...
     'Dashed: package outlines. Filled: cooling tabs, darker = hotter. Heavy edge: hottest device.'}, 'Color', C.ink2);
+end
+
+function fig = plotRouteLayout(Rc, RT, ops, C)
+% Figure 12: plan view of every coolant route (change C7) on one color scale, with the T_j of every device
+% at the first load (TSC, per-device clamping, best admissible TIM, baseline channels). Each column
+% shares a plate: straight passes on top, the serpentine on the same plate below.
+nO = numel(Rc);
+sel = @(r) r.DevT(r.DevT.config == "TSC clamped", :);
+Tall = cell2mat(cellfun(@(r) sel(r).Tj_1200_C, Rc, 'UniformOutput', false));
+Tlo = min(Tall);  Thi = max(Tall);
+d1 = sel(Rc{1});  tim = d1.TIM(1);
+Wmax = max(cellfun(@(r) r.p0.Wcp, Rc))*1e3;  Lmax = max(cellfun(@(r) r.p0.L, Rc))*1e3;
+plates = unique(cellfun(@(r) r.p0.layout.rowsAlongFlow, Rc));
+gapX = 48;  rowH = Lmax + 42;  tg = 6;          % panel pitch, turn gap at the divider ends [mm]
+arr = {'Color', C.ink2, 'LineWidth', 1.25};                                % flow-path lines
+mk  = {'MarkerSize', 7, 'MarkerFaceColor', C.ink2, 'MarkerEdgeColor', C.ink2};  % arrowheads
+fig = figure('Color', C.surface, 'Position', [60 60 1150 1300]);
+ax = axes(fig);  hold(ax, 'on');  axis(ax, 'equal');  axis(ax, 'off');  ax.Toolbar.Visible = 'off';
+bound = strings(0);
+for io = 1:nO
+    r = Rc{io};  p = r.p0;  lay = p.layout;  d = sel(r);  n = lay.nPass;
+    W = p.Wcp*1e3;  L = p.L*1e3;
+    x0 = (find(plates == lay.rowsAlongFlow) - 1)*(Wmax + gapX);
+    y0 = (~lay.serpentine)*rowH;
+    rectangle(ax, 'Position', [x0 y0 W L], 'FaceColor', C.grid, 'EdgeColor', C.muted, 'LineWidth', 1);
+    for kk = 1:p.Nch - 1                                    % walls of the baseline channels (along the flow)
+        plot(ax, x0 + kk*W/p.Nch*[1 1], y0 + [0 L], '-', 'Color', C.surface, 'LineWidth', 0.6);
+    end
+    for k = 1:n - 1                                         % pass dividers; each leaves the turn gap where pass k exits
+        if mod(k, 2) == 1, yy = [0, L - tg]; else, yy = [tg, L]; end
+        plot(ax, x0 + k*W/n*[1 1], y0 + yy, '-', 'Color', C.ink2, 'LineWidth', 2.5);
+    end
+    if lay.longAlongY, tc = p.tab(2);  td = p.tab(1); else, tc = p.tab(1);  td = p.tab(2); end
+    for kk = 1:height(d)
+        xc = x0 + d.x_mm(kk);  yc = y0 + d.y_mm(kk);
+        rectangle(ax, 'Position', [xc - lay.outX*500, yc - lay.outY*500, lay.outX*1e3, lay.outY*1e3], ...
+            'EdgeColor', C.ink2, 'LineWidth', 0.75, 'LineStyle', '--');
+        f = 0.1 + 0.8*(d.Tj_1200_C(kk) - Tlo)/max(Thi - Tlo, eps);
+        col = interp1(linspace(0, 1, size(C.seq, 1)), C.seq, f);
+        if d.hottest(kk), ec = C.ink1;  lw = 2.5; else, ec = C.surface;  lw = 1; end
+        rectangle(ax, 'Position', [xc - tc*500, yc - td*500, tc*1e3, td*1e3], 'FaceColor', col, ...
+            'EdgeColor', ec, 'LineWidth', lw);
+        if f > 0.55, tcol = C.surface; else, tcol = C.ink1; end
+        text(ax, xc, yc, sprintf('%.1f', d.Tj_1200_C(kk)), 'HorizontalAlignment', 'center', ...
+            'VerticalAlignment', 'middle', 'Color', tcol, 'FontSize', 9, 'FontWeight', 'bold');
+    end
+    if n == 1                                               % straight pass: one arrow beside the plate
+        plot(ax, x0 - [5 5], y0 + [0.15*L 0.85*L], '-', arr{:});
+        plot(ax, x0 - 5, y0 + 0.85*L, '^', mk{:});
+        text(ax, x0 - 8.5, y0 + L/2, 'coolant flow', 'Rotation', 90, 'HorizontalAlignment', 'center', ...
+            'Color', C.ink2, 'FontSize', 9);
+    else                                                    % serpentine: inlet, a turn arc per turn, outlet
+        xp = x0 + ((1:n) - 0.5)*W/n;                        % pass centerlines
+        plot(ax, xp(1)*[1 1], y0 - [10 1], '-', arr{:});
+        plot(ax, xp(1), y0 - 1, '^', mk{:});
+        text(ax, xp(1) + 2, y0 - 6, 'in', 'Color', C.ink2, 'FontSize', 9);
+        t = linspace(0, pi, 60);
+        for k = 1:n - 1
+            xa = x0 + k*W/n - W/(2*n)*cos(t);              % from pass k's centerline over to pass k+1's
+            if mod(k, 2) == 1
+                ya = y0 + L + 1 + 7*sin(t);  hk = 'v';
+            else
+                ya = y0 - 1 - 7*sin(t);      hk = '^';
+            end
+            plot(ax, xa, ya, '-', arr{:});
+            plot(ax, xa(end), ya(end), hk, mk{:});
+        end
+        if mod(n, 2) == 1                                   % the last pass runs +y and leaves at the top
+            plot(ax, xp(n)*[1 1], y0 + L + [1 10], '-', arr{:});
+            plot(ax, xp(n), y0 + L + 10, '^', mk{:});
+            text(ax, xp(n) + 2, y0 + L + 6, 'out', 'Color', C.ink2, 'FontSize', 9);
+        else                                                % the last pass runs -y and leaves at the bottom
+            plot(ax, xp(n)*[1 1], y0 - [1 10], '-', arr{:});
+            plot(ax, xp(n), y0 - 10, 'v', mk{:});
+            text(ax, xp(n) + 2, y0 - 6, 'out', 'Color', C.ink2, 'FontSize', 9);
+        end
+    end
+    b = RT(RT.route == r.label & RT.design == baseLabel(), :);
+    hot = d(d.hottest, :);
+    if n > 1
+        where = strjoin(compose("pass %d, device %d", hot.pass, hot.station), "; ");
+        if n == 2, short = "U-turn"; else, short = sprintf("%d-pass", n); end
+        bound(end+1) = sprintf("%s %+.1f K", short, b.dTj_continued_K);   %#ok<AGROW>
+        chans = sprintf('%d channels (%d per pass)', p.Nch, p.Nch/n);
+    else
+        where = sprintf('row %d, column %d', hot.row(1), hot.column(1));
+        if height(hot) > 1, where = sprintf('row %d, columns %s', hot.row(1), strjoin(string(hot.column.'), ' and ')); end
+        chans = sprintf('%d channels', p.Nch);
+    end
+    text(ax, x0 + W/2, y0 + Lmax + 25, r.label, 'HorizontalAlignment', 'center', 'Color', C.ink1, 'FontSize', 10);
+    text(ax, x0 + W/2, y0 + Lmax + 19.5, sprintf('Plate %.0f x %.0f mm, %s, \\DeltaP %.2f kPa', W, L, chans, b.dP_kPa), ...
+        'HorizontalAlignment', 'center', 'Color', C.ink2, 'FontSize', 9);
+    text(ax, x0 + W/2, y0 + Lmax + 14.5, sprintf('Hottest: %.1f \\circC (%s)', hot.Tj_1200_C(1), where), ...
+        'HorizontalAlignment', 'center', 'Color', C.ink2, 'FontSize', 9);
+end
+set(ax, 'XLim', [-13, (numel(plates) - 1)*(Wmax + gapX) + Wmax + 2], 'YLim', [-14, rowH + Lmax + 28]);
+title(ax, sprintf('Junction temperature of each device by coolant route at the %s load (%.1f W per device)', ...
+    ops.short(1), ops.qDev(1)), 'Color', C.ink1);
+subtitle(ax, {sprintf('TSC, per-device clamping, %s, baseline channels (2 x 5 mm, base 3 mm, Al), 10 L/min; one color scale.', tim), ...
+    'Dashed: package outlines. Filled: cooling tabs, darker = hotter. Heavy edge: hottest device. Heavy lines: pass dividers.', ...
+    'Serpentines: plenum turns in the end margins; each pass re-develops after its turn.', ...
+    char("Development continued through the turns instead (bound): hottest device " + strjoin(bound, ", ") + ".")}, ...
+    'Color', C.ink2);
+end
+
+function fig = plotRouteFronts(Rc, RT, S, C)
+% Figure 13: lowest T_j vs. dP for every coolant route (change C7): the optimized (nominal) fronts for each
+% plate material, the baseline, the margin pick, and the continued-development bound of the serpentines.
+mats = S.opt.materials;  nO = numel(Rc);  O1 = Rc{1}.O;  p0 = Rc{1}.p0;
+yAll = cell2mat(cellfun(@(r) r.O.frontTable.Tj_C(r.O.frontTable.variant == r.O.variants(1)), Rc, 'UniformOutput', false));
+ylo = 5*floor(min(yAll)/5) - 5;
+fig = figure('Color', C.surface, 'Position', [60 60 1400 700]);
+tl = tiledlayout(fig, 1, height(mats), 'TileSpacing', 'compact', 'Padding', 'compact');
+h = gobjects(0);  lab = strings(0);
+for m = 1:height(mats)
+    ax = nexttile(tl);  styleAxes(ax, C);  hold(ax, 'on');  ax.YGrid = 'on';  ax.XGrid = 'on';
+    ax.Toolbar.Visible = 'off';
+    if m == 1, ax1 = ax; end
+    for io = 1:nO
+        R = Rc{io};  O = R.O;  col = C.cat(io, :);
+        F = O.frontTable;  t = F(F.material == mats.name(m) & F.variant == O.variants(1), :);
+        hl = plot(ax, t.dP_kPa, t.Tj_C, '-', 'Color', col, 'LineWidth', 2);
+        if m == 1, h(end+1) = hl;  lab(end+1) = R.label; end %#ok<AGROW>
+        T = RT(RT.route == R.label, :);
+        if R.p0.layout.nPass > 1                          % bound: same designs, development continued
+            c = T(startsWith(T.design, mats.short(m) + ":") | (T.design == baseLabel() & T.material == mats.name(m)), :);
+            for i = 1:height(c)
+                plot(ax, c.dP_kPa(i)*[1 1], [c.Tj_C(i), c.Tj_continued_C(i)], '-', 'Color', col, 'LineWidth', 0.75);
+            end
+            plot(ax, c.dP_kPa, c.Tj_continued_C, 'o', 'MarkerSize', 7, 'MarkerFaceColor', C.surface, ...
+                'MarkerEdgeColor', col, 'LineWidth', 1.25);
+        end
+        b = T(T.design == baseLabel() & T.material == mats.name(m), :);
+        plot(ax, b.dP_kPa, b.Tj_C, 'o', 'MarkerSize', 9, 'MarkerFaceColor', col, 'MarkerEdgeColor', C.ink1, 'LineWidth', 1);
+        k = T(T.design == mats.short(m) + ": " + O.marginLabel, :);
+        plot(ax, k.dP_kPa, k.Tj_C, 'd', 'MarkerSize', 10, 'MarkerFaceColor', col, 'MarkerEdgeColor', C.ink1, 'LineWidth', 1);
+    end
+    yline(ax, p0.Tjmax, '--', sprintf('T_{j,max} = %g \\circC', p0.Tjmax), 'Color', C.ink1, 'LineWidth', 1, ...
+        'LabelHorizontalAlignment', 'right', 'FontSize', 9);
+    yline(ax, p0.Tin + O1.Rtarget*O1.q, ':', sprintf('%g K margin', S.opt.marginK), 'Color', C.ink1, 'LineWidth', 1, ...
+        'LabelHorizontalAlignment', 'right', 'FontSize', 9);
+    set(ax, 'XScale', 'log', 'XLim', [0.1 S.opt.dPmax/1e3], 'XTick', [0.1 0.2 0.5 1 2 5 10 20 50], 'YLim', [ylo 195]);
+    ax.XAxis.TickLabelFormat = '%g';
+    title(ax, mats.name(m) + " plate", 'Color', C.ink1);
+    xlabel(ax, sprintf('Cold plate pressure drop at %g L/min  [kPa]', p0.Vdot*60000), 'Color', C.ink2);
+    if m == 1, ylabel(ax, sprintf('T_j of the hottest device at %.1f W (%s)  [\\circC]', O1.q, O1.op), 'Color', C.ink2); end
+end
+h(end+1) = plot(ax1, NaN, NaN, 'o', 'MarkerSize', 9, 'MarkerFaceColor', C.muted, 'MarkerEdgeColor', C.ink1);
+lab(end+1) = "baseline channels (2 x 5 mm, base 3 mm)";
+h(end+1) = plot(ax1, NaN, NaN, 'd', 'MarkerSize', 10, 'MarkerFaceColor', C.muted, 'MarkerEdgeColor', C.ink1);
+lab(end+1) = sprintf("lowest-\\DeltaP design with the %g K margin", S.opt.marginK);
+h(end+1) = plot(ax1, NaN, NaN, 'o', 'MarkerSize', 7, 'MarkerFaceColor', C.surface, 'MarkerEdgeColor', C.ink2, 'LineWidth', 1.25);
+lab(end+1) = "serpentines, development continued through the turns (bound)";
+lg = legend(ax1, h, lab, 'Box', 'off', 'NumColumns', 4);
+lg.Layout.Tile = 'south';  lg.TextColor = C.ink2;  lg.FontSize = 9;
+title(tl, sprintf('Coolant routes: lowest T_j vs. pressure drop at the %s load (TSC, per-device clamping, %s)', O1.op, O1.tim), ...
+    'Color', C.ink1, 'FontWeight', 'bold');
+subtitle(tl, {'Optimized channel count, width, depth and base thickness for each route (2 x 3 cluster, plate = cluster + 10 mm).', ...
+    sprintf(['Serpentines: N_{ch}/n_{pass} channels carry the full flow; each pass re-develops after its plenum turn ', ...
+    '(K_{turn} = %g per turn [A]).'], p0.Kturn), ...
+    'Hollow markers: the same designs with the boundary layer developing over the whole path instead (thin lines join each pair).'}, ...
+    'Color', C.ink2);
+end
+
+function fig = plotRouteBreakdown(RT, Rc, S, C)
+% Figure 14: resistance breakdown of the key Al designs of every coolant route (change C7).
+O1 = Rc{1}.O;  p0 = Rc{1}.p0;  a = S.opt.materials.short(1);
+designs = [baseLabel(), a + ": " + O1.marginLabel, a + ": best, dP <= 5 kPa", ...
+           a + ": " + sprintf("max margin, dP <= %g kPa", S.opt.dPmax/1e3)];
+short   = ["baseline", "margin\newlinepick", "best\newline\leq 5 kPa", sprintf("best\\newline\\leq %g kPa", S.opt.dPmax/1e3)];
+layers = {'Rjc', 'Rtim', 'R1D', 'Rsp', 'Rconv', 'Rcal'};
+slots  = [1 3 4 5 6 7];                     % same layer colors as Figures 1 and 9
+names  = ["R_{jc} package", "R_{TIM}", "R_{1D} base", "R_{sp} spreading", "R_{conv} channels", "R_{cal} coolant rise"];
+nd = numel(designs);  nO = numel(Rc);
+X = [];  Y = [];  tick = strings(0);  Tj = [];  grp = zeros(nO, 1);
+for io = 1:nO
+    T = RT(RT.route == Rc{io}.label, :);
+    xs = (io - 1)*(nd + 1.2) + (1:nd);
+    for j = 1:nd
+        t = T(T.design == designs(j), :);
+        if isempty(t), continue; end
+        X(end+1, 1) = xs(j);                                   %#ok<AGROW>
+        Y(end+1, :) = t{1, layers};                            %#ok<AGROW>
+        Tj(end+1, 1) = t.Tj_C(1);                              %#ok<AGROW>
+        tick(end+1) = short(j) + "\newline" + compose("%.3g kPa", t.dP_kPa(1));   %#ok<AGROW>
+    end
+    grp(io) = mean(xs);
+end
+tot = sum(Y, 2);
+fig = figure('Color', C.surface, 'Position', [60 60 1450 700]);
+ax = axes(fig);  styleAxes(ax, C);  hold(ax, 'on');  ax.YGrid = 'on';  ax.Toolbar.Visible = 'off';
+b = bar(ax, X, Y, 0.7, 'stacked', 'EdgeColor', C.surface, 'LineWidth', 1);
+for j = 1:numel(layers), b(j).FaceColor = C.cat(slots(j), :); end
+xl = [0.3, max(X) + 0.7];
+Rmax = (p0.Tjmax - p0.Tin)/O1.q;
+plot(ax, xl, Rmax*[1 1], '--', 'Color', C.ink1, 'LineWidth', 1);
+plot(ax, xl, O1.Rtarget*[1 1], ':', 'Color', C.ink1, 'LineWidth', 1);
+for i = 1:numel(X)                                         % after the lines, so their background covers them
+    text(ax, X(i), tot(i) + 0.012, sprintf('%.1f \\circC', Tj(i)), 'HorizontalAlignment', 'center', ...
+        'VerticalAlignment', 'bottom', 'Color', C.ink2, 'FontSize', 8, 'BackgroundColor', C.surface, 'Margin', 1);
+end
+% Line labels just outside the axes on the right, above the legend
+text(ax, xl(2) + 0.15, Rmax, sprintf('T_{j,max} at %.1f W', O1.q), 'HorizontalAlignment', 'left', ...
+    'VerticalAlignment', 'middle', 'Color', C.ink1, 'FontSize', 8, 'Clipping', 'off');
+text(ax, xl(2) + 0.15, O1.Rtarget, sprintf('%g K margin', S.opt.marginK), 'HorizontalAlignment', 'left', ...
+    'VerticalAlignment', 'middle', 'Color', C.ink1, 'FontSize', 8, 'Clipping', 'off');
+ytop = 0.1*ceil(11.5*max(tot));              % about 15 % headroom, rounded up to 0.1 K/W
+for io = 1:nO                                 % route headings between the top gridline and the top edge
+    text(ax, grp(io), ytop - 0.025, Rc{io}.label, 'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', ...
+        'Color', C.ink1, 'FontSize', 10, 'FontWeight', 'bold', 'BackgroundColor', C.surface, 'Margin', 1);
+end
+set(ax, 'XTick', X, 'XTickLabel', tick, 'TickLabelInterpreter', 'tex', 'XLim', xl, 'YLim', [0, ytop], ...
+    'YTick', 0:0.2:ytop, 'XTickLabelRotation', 0, 'FontSize', 8);
+ylabel(ax, 'Thermal resistance, junction to coolant inlet  [K/W]', 'Color', C.ink2);
+lg = legend(flip(b), flip(names), 'Location', 'eastoutside', 'Box', 'off');
+lg.TextColor = C.ink2;  lg.FontSize = 9;
+title(ax, sprintf('Where each coolant route gains or loses (%s load, TSC, per-device clamping, %s, Al plates)', O1.op, O1.tim), ...
+    'Color', C.ink1);
+subtitle(ax, 'Hottest device of each design. Tick labels: design, pressure drop at 10 L/min. Labels above the bars: T_j.', ...
+    'Color', C.ink2);
 end
