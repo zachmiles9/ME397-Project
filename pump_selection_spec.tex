@@ -1,0 +1,177 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\titlespacing*{\section}{0pt}{1.4ex}{0.6ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=0.5pt,topsep=1.5pt,leftmargin=1.3em}
+\newcommand{\A}{\textbf{[A]}}
+\newcommand{\Vd}{\dot V}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Pump Selection Step: Spec and Sourced Pump Catalog}\\[3pt]
+Next module for \texttt{coldPlateStudy.m}: pump curve $\cap$ loop system curve $\to$ operating flow $\to$ $T_j$\\[2pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic) \quad$\bullet$\quad December 2026}
+\end{center}
+
+The script already produces cold-plate system curves $\Delta P_{cp}(\Vd)$ and $T_j(\Vd)$ for selected designs (Fig.~10, function \texttt{showcaseDesigns}), and pressure drops for each coolant route (Figs.~12--14). It stops at the step the equations document marks ``next step; not implemented'': intersecting a pump curve. This document specifies that step and lists four market pumps whose data sheets the team will supply as PDFs. \A{} marks an assumed value.
+
+\section{Where the step plugs in}
+\begin{itemize}
+\item \textbf{Inputs from the existing code.} For any design, the code already computes $\Delta P_{cp}(\Vd)$ and $T_j(\Vd)$ by rerunning the model at a new flow rate. Reuse those functions; do not copy numbers from the figures.
+\item \textbf{Two use cases.}
+\begin{itemize}
+\item \emph{Shared vehicle loop} (the current $T_{ref}$ assumption): the pump belongs to the vehicle. The question is whether the cold plate's branch receives enough flow at the available pressure. Main-loop pumps (CWA class, \S4) apply.
+\item \emph{Dedicated inverter loop} (the hybrid strategy): the team chooses the pump. The EBP15 applies for low-$\Delta P$ designs; otherwise use the CWA pumps at reduced speed (\S2, \S4).
+\end{itemize}
+\item \textbf{Relevant figures.}
+\begin{itemize}
+\item Fig.~10 is the direct input: system curves and $T_j(\Vd)$ for the Fig.~9 designs.
+\item Figs.~12--14 give the route spread. At 10\,L/min the baselines range from 0.86\,kPa (2 rows of 3) to 24.6\,kPa (serpentine); the margin picks range from 1.86 to 10.7\,kPa.
+\item Figs.~7--9 identify the candidate designs.
+\item Fig.~10 (right) shows $T_j$ flattening above about 10\,L/min for optimized designs, so extra flow buys little.
+\end{itemize}
+\end{itemize}
+
+\section{Equations}
+\textbf{Loop system curve.} The cold plate is one part of the loop:
+\[
+\Delta P_{sys}(\Vd)=\Delta P_{cp}(\Vd)+\Delta P_{loop}(\Vd),\qquad
+\Delta P_{loop}(\Vd)=\Delta P_{loop,ref}\left(\frac{\Vd}{\Vd_{ref}}\right)^2
+\]
+\begin{itemize}
+\item $\Vd_{ref}=10$\,L/min; sweep $\Delta P_{loop,ref}\in\{0,\,10,\,20,\,40\}$\,kPa \A. Hoses, radiator, fittings and quick-connects are modeled as one quadratic loss. No loop data is available yet, so this is the main assumption of the step.
+\item For the shared-loop case, replace $\Delta P_{sys}$ with the pressure available across the inverter branch, when known.
+\end{itemize}
+
+\textbf{Pump curve fit.} From digitized data-sheet points $(\Vd_k,\Delta P_k)$ at full speed:
+\[
+\Delta P_{p}(\Vd)=c_0+c_1\Vd+c_2\Vd^2\qquad\text{(least squares; valid only on }[\Vd_{min,data},\Vd_{max,data}]\text{)}
+\]
+Check that the fit is non-increasing over its range and reproduces the stated rated points (\S4) within 10\%.
+
+\textbf{Speed control (affinity laws).} For PWM, LIN or CAN speed control at speed ratio $s=n/n_0\in(0,1]$:
+\[
+\Vd\propto n,\qquad \Delta P\propto n^2\qquad\Rightarrow\qquad \Delta P_p(\Vd;s)=s^2\,\Delta P_{p}\!\left(\frac{\Vd}{s}\right)
+\]
+These follow from dynamic similarity: a fixed impeller at a fixed flow coefficient $\Vd/(nD^3)$ has a fixed head coefficient $\Delta P/(\rho n^2D^2)$. Where a data sheet gives curves at several speeds, check the law against them.
+
+\textbf{Operating point.}
+\[
+f(\Vd)=\Delta P_p(\Vd;s)-\Delta P_{sys}(\Vd)=0
+\]
+Solve by bisection on the fit's flow range. The pump curve is non-increasing and the system curve increasing, so a root, if it exists, is unique. Flag the result:
+\begin{itemize}
+\item \texttt{pump\_too\_weak} if $f<0$ at the lowest data flow;
+\item \texttt{off\_curve} if $f>0$ at the highest data flow. Never extrapolate a pump curve.
+\end{itemize}
+
+\textbf{At the operating point $\Vd^*$:}
+\[
+P_{hyd}=\Vd^*\,\Delta P_p(\Vd^*),\qquad P_{el}=\frac{P_{hyd}}{\eta_{pump}},\qquad T_j=T_j(\Vd^*)\ \text{from the existing model}
+\]
+\begin{itemize}
+\item $\eta_{pump}$: use the data sheet's voltage $\times$ current at $\Vd^*$ if given. Otherwise assume 0.3 \A.
+\item Optional: the lowest $s$ that still meets $T_j\le T_{j,max}-10$\,K (bisection on $s$). This is the energy-optimal speed setting.
+\end{itemize}
+
+\section{Digitizing the data sheets}
+Most curves are images. For each pump and each curve:
+\begin{enumerate}[leftmargin=1.6em]
+\item Record the source document, the page or figure, axis quantities and units, test fluid and temperature, supply voltage, and speed setting.
+\item Extract at least 8 points along the full-speed curve, including shut-off ($\Vd=0$) and run-out (the largest flow shown). Store them as CSV: \texttt{pump,curve,flow\_Lmin,dp\_kPa,V,fluid,T\_C,speed}.
+\item Convert to SI inside the code:
+\begin{itemize}
+\item $1\,\mathrm{L/min}=1.6667\times10^{-5}\,\mathrm{m^3/s}$; $1\,\mathrm{m^3/h}=16.667\,\mathrm{L/min}$; $1\,\mathrm{L/h}=1/60\,\mathrm{L/min}$; $1\,\mathrm{US\ gpm}=3.7854\,\mathrm{L/min}$.
+\item $1\,\mathrm{bar}=10^5\,\mathrm{Pa}$; $1\,\mathrm{psi}=6894.76\,\mathrm{Pa}$.
+\item A head $H$ in metres of test liquid is $\Delta P=\rho g H$, with $\rho$ of that liquid; for water, 9.81\,kPa per metre.
+\end{itemize}
+\item Fluid note. Pierburg curves are measured with 50/50 water--glycol at 80\,\textdegree C [2, 3], which matches this project. For water-based curves, apply no correction but set a \texttt{fluid\_mismatch} flag.
+\end{enumerate}
+
+\section{Pump catalog (4 pumps)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\linewidth}{@{}r>{\raggedright}p{2.6cm}>{\raggedright}p{1.7cm}>{\raggedright}p{4.4cm}>{\raggedright}p{2.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\# & Pump & Class & Rated data & Fluid temp., supply & Curves / notes [source] \\
+\midrule
+1 & Davies Craig EBP15 & Aftermarket booster & 15\,L/min at 10\,kPa; 1.3\,A max; burst $\ge$250\,kPa & $-$40 to 120\,\textdegree C; 9--15\,V & Curve at 13.0\,V [1]. Low head: likely too weak for serpentine routes \\
+2 & Pierburg CWA 50 & Main EV coolant pump & 25\,L/min at 0.53\,bar; 35\,L/min at 0.25\,bar; 5--7\,A & $-$40 to 110\,\textdegree C; 8--16\,V (12.5 nominal); PWM & Diagram at 80\,\textdegree C, 12.5\,V, 50/50 [2] \\
+3 & Pierburg CWA 100 & Main EV coolant pump & 30--35\,L/min at 0.75\,bar; 40--45\,L/min at 0.50\,bar; 8.5\,A max & $-$40 to 110\,\textdegree C; 8--16\,V; PWM & Diagram at 80\,\textdegree C, 12.5\,V, 50/50 [3] \\
+4 & EMP / Concentric WP32 (and WP29) & Severe-duty commercial EV & Performance curves, metric and US & $-$40 to 95\,\textdegree C; 9--18 or 18--32\,V; CAN J1939 & Data sheet [4]; installation manual with curves [5]. Likely oversized at 10\,L/min \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Admissibility filter} (apply before ranking):
+\begin{itemize}
+\item Rated fluid temperature at least 65\,\textdegree C plus margin; the coolant leaves the plate near 66\,\textdegree C.
+\item For in-vehicle use: automotive temperature range (down to $-40$\,\textdegree C) and 12\,V supply.
+\item A curve or at least two rated points is available.
+\item Glycol compatibility stated by the manufacturer.
+\end{itemize}
+
+\section{Designs to run}
+Use the code to regenerate each curve. The pressures below, all at 10\,L/min, are sanity checks only (Figs.~9, 12, 14).
+\begin{center}
+\small
+\begin{tabular}{@{}llr@{}}
+\toprule
+Design & Source & $\Delta P_{cp}$ at 10\,L/min [kPa] \\
+\midrule
+Baseline, 2 rows of 3 (25 $\times$ 2.00 $\times$ 5.0\,mm, Al) & Figs.~9, 14 & 0.86 \\
+Al 10\,K margin pick (64 $\times$ 0.67 $\times$ 6.7\,mm, base 4.1\,mm) & Fig.~9 & 1.86 \\
+Al best $\le$5\,kPa & Fig.~9 & 4.97 \\
+Cu 10\,K margin pick (23 $\times$ 2.76 $\times$ 10.0\,mm, base 8.0\,mm) & Fig.~9 & 0.14 \\
+Cu best $\le$5\,kPa & Fig.~9 & 4.97 \\
+3 rows of 2: baseline / margin pick & Fig.~14 & 1.11 / 2.29 \\
+U-turn: baseline / margin pick & Fig.~14 & 8.89 / 7.07 \\
+Serpentine: baseline / margin pick & Fig.~14 & 24.6 / 10.7 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Outputs}
+\begin{enumerate}[leftmargin=1.6em]
+\item \textbf{Overlay figure.} Fig.~10's left panel extended: the system curves for each $\Delta P_{loop,ref}$, with every admissible pump curve at full speed and the operating points marked.
+\item \textbf{Table:} design $\times$ pump $\times$ $\Delta P_{loop,ref}$ $\to$ $\Vd^*$, $\Delta P^*$, $T_j(\Vd^*)$, margin, $P_{hyd}$, $P_{el}$, flags.
+\item \textbf{Ranking per design:} the pumps that meet the 10\,K margin, sorted by $P_{el}$, then by mass or size.
+\item \textbf{Optional:} the energy-optimal speed $s$ for each passing design--pump pair.
+\end{enumerate}
+
+\textbf{MATLAB structure (suggested).}
+\begin{itemize}
+\item \texttt{pumps.csv} for the digitized points; \texttt{pumpCatalog} for metadata.
+\item Functions: \texttt{fitPumpCurve}, \texttt{systemCurve} (wraps the existing $\Delta P_{cp}(\Vd)$ plus the loop term), \texttt{operatingPoint} (bisection with flags), \texttt{pumpStudy}, \texttt{plotPumpOverlay}.
+\end{itemize}
+
+\textbf{Regression check for the solver.} With $\Delta P_p=50-0.25\,\Vd^2$ and $\Delta P_{sys}=0.20\,\Vd^2$ (kPa, $\Vd$ in L/min), the operating point is $\Vd^*=\sqrt{50/0.45}=10.54$\,L/min, at $\Delta P^*=22.2$\,kPa.
+
+\section{Caveats}
+\begin{itemize}
+\item Data-sheet pump pressure is the differential pressure across the pump, not the loop's system (static) pressure [2].
+\item Curves are typical values. Pierburg notes reduced speed below 0\,\textdegree C or below 12.5\,V [2, 3].
+\item Not modeled: cavitation (NPSH), air entrainment, and pumps in series or parallel.
+\item $\Delta P_{loop,ref}$ is unsourced and will likely decide the ranking, since the cold-plate drops are small (0.14--25\,kPa). Obtain vehicle or loop data before drawing conclusions.
+\end{itemize}
+
+\section*{Sources}
+\footnotesize
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2.2em, itemsep=1pt]
+\item Davies Craig catalogue: EBP15 Electric Booster Pump, p.~15, with performance curve (third-party hosted copy). \url{https://litetekco.ipage.com/docs/EWP.pdf}
+\item Tecomotive, Pierburg CWA50 data sheet (EN). \url{https://tecomotive.de/download/datasheets/CWA50_EN.pdf}
+\item Tecomotive, Pierburg CWA100 (CWA100-2) data sheet (EN). \url{https://tecomotive.de/download/datasheets/CWA100_EN.pdf}
+\item EMP / Concentric, WP32 brushless DC water pump data sheet (2021). \url{https://concentricab.com/content/uploads/2023/07/WP32-Water-Pump-2021-1.pdf}
+\item EMP, WP29 and WP32 Electric Water Pump Installation Manual, doc.~9970002273 Rev.~C (2014), with performance curves. \url{https://www.lingenfelter.com/PDFdownloads/9970002273%20Rev_C%20-%205132014.pdf}
+\end{enumerate}
+
+\end{document}
