@@ -11,6 +11,8 @@
 %    drop, Sec. 9 regression.
 %  - tim_grid.tex: sourced HV-insulating TIM catalog. It replaces the v2
 %    Sec. 3.3 TIM table.
+%  - pump_selection_spec.tex: pump curve x loop system curve -> operating flow -> T_j
+%    (Sec. 8 of this script; digitized curves in pump-datasheets/pumps.csv).
 % Heat load: Simulink inverter losses (Power loss.xlsx), split evenly over the
 % 6 switches; see operatingPoints().
 %
@@ -77,6 +79,14 @@
 %      - the best case per configuration;
 %      - system curves (dP and T_j vs. flow) for the pump-selection step.
 %
+% Sec. 8 (pump selection, settings in S.pump) takes the candidate designs of the spec from the
+% route table and, for each data-sheet pump and rest-of-loop pressure drop:
+%  - fits the digitized full-speed curve (quadratic, valid on the data range only);
+%  - solves pump curve = cold plate (this model) + loop term by bisection;
+%  - reports flow, T_j, margin and hydraulic/electrical power, with flags;
+%  - ranks the admissible pumps that keep the 10 K margin, and finds the lowest speed that does.
+% The curves are digitized by pump-datasheets/digitizePumpCurves.m (run separately).
+%
 % Run from this folder:   >> coldPlateStudy
 %  or headless:           matlab -batch "coldPlateStudy"
 % Outputs: figures/*.png, results/*.csv, results/coldPlateStudy.mat
@@ -127,6 +137,28 @@ S.opt.GzMin     = 100;               % validity front: drop laminar designs belo
 S.opt.dPmax     = S.dPmaxPlot;       % fronts are limited to the plotting cap [Pa]
 S.opt.useFmincon = license('test', 'Optimization_Toolbox') && ~isempty(which('fmincon'));  % else fminsearch
 S.opt.VdotCurve = (2:1:20)/60000;    % flows for the system curves [m^3/s]
+
+% Pump selection (Sec. 8, pump_selection_spec.tex; needs the optimizer's picks)
+S.pump.enable     = true;
+S.pump.csv        = fullfile('pump-datasheets', 'pumps.csv');   % digitized curves (digitizePumpCurves.m)
+S.pump.loopRef    = [0 10 20 40]*1e3;  % [A] rest of the loop (hoses, radiator, fittings) at V_ref [Pa]
+S.pump.Vref       = 10/60000;          % reference flow of the quadratic loop term [m^3/s]
+S.pump.etaDefault = 0.3;               % [A] pump efficiency where no current vs. flow is given
+S.pump.tempMargin = 10;                % [A] rated fluid temperature >= plate outlet + this margin [K]
+S.pump.sRange     = [0.1 1];           % [A] speed ratios searched for the lowest adequate speed
+S.pump.designs = [ ...                 % spec Sec. 5: route, design label in the route table
+    "2 rows of 3 along the flow",        "Baseline"
+    "2 rows of 3 along the flow",        "Al: 10 K margin pick"
+    "2 rows of 3 along the flow",        "Al: best, dP <= 5 kPa"
+    "2 rows of 3 along the flow",        "Cu: 10 K margin pick"
+    "2 rows of 3 along the flow",        "Cu: best, dP <= 5 kPa"
+    "3 rows of 2 along the flow",        "Baseline"
+    "3 rows of 2 along the flow",        "Al: 10 K margin pick"
+    "U-turn: 2 passes of 3 devices",     "Baseline"
+    "U-turn: 2 passes of 3 devices",     "Al: 10 K margin pick"
+    "Serpentine: 3 passes of 2 devices", "Baseline"
+    "Serpentine: 3 passes of 2 devices", "Al: 10 K margin pick"];
+S.pump.overlayRoute = "2 rows of 3 along the flow";   % the Fig. 10 designs, drawn in Fig. 15
 
 S.here = fileparts(mfilename('fullpath'));
 if isempty(S.here), S.here = pwd; end
@@ -181,6 +213,16 @@ B = Rs{iBest};
 RT = routeTable(Rc, S, ops, rows, cfgs);     % key designs of every route, with the continued-development bound
 printRoutes(Rc, RT, Rs{iBest}.label, ops, S);
 
+%% 3b) Pump selection (Sec. 8, pump_selection_spec.tex) ----------------------------------
+doPump = S.pump.enable && S.opt.enable;
+Pump = struct();
+if doPump
+    tic;
+    Pump = pumpStudy(S, Rc, RT, ops, cfgs, rows);
+    printPumpStudy(Pump, S);
+    fprintf('Pump selection: %.1f s\n', toc);
+end
+
 %% 4) Figures (1-10: the better straight orientation; 11: both straight; 12-14: all routes) ---
 figs = gobjects(0);
 if S.makeFigures
@@ -203,6 +245,7 @@ if S.makeFigures
         figs(end+1) = plotRouteFronts(Rc, RT, S, C);
         figs(end+1) = plotRouteBreakdown(RT, Rc, S, C);
     end
+    if doPump, figs(end+1) = plotPumpOverlay(Pump, S, C); end
 end
 
 %% 5) Save outputs (every table carries a route column) --------------------------------
@@ -227,19 +270,24 @@ if S.saveOutputs
         writetable(stackRoutes(Rc, @(r) r.O.allConfigs), fullfile(S.resDir, 'optimized_all_configs.csv'));
         writetable(stackRoutes(Rc, @(r) r.O.sysCurves),  fullfile(S.resDir, 'system_curves.csv'));
     end
+    if doPump
+        writetable(Pump.fits,    fullfile(S.resDir, 'pump_fits.csv'));
+        writetable(Pump.ops,     fullfile(S.resDir, 'pump_operating_points.csv'));
+        writetable(Pump.ranking, fullfile(S.resDir, 'pump_ranking.csv'));
+    end
     Routes = Rc;                                      % per-route results without the search arrays
     for io = 1:nO
         if isfield(Routes{io}.O, 'D'), Routes{io}.O = rmfield(Routes{io}.O, 'D'); end
     end
     save(fullfile(S.resDir, 'coldPlateStudy.mat'), 'S', 'p0', 'ops', 'tcat', 'rows', 'cfgs', ...
-        'regTable', 'unitTable', 'sprTable', 'Routes', 'RT', 'iBest');
+        'regTable', 'unitTable', 'sprTable', 'Routes', 'RT', 'iBest', 'Pump');
     if ~isempty(figs)
         if ~exist(S.figDir, 'dir'), mkdir(S.figDir); end
         names = ["fig1_architecture_breakdown", "fig2_Tj_vs_q", "fig3_tim_catalog", ...
                  "fig4_tim_sensitivity", "fig5_geometry_map_TSC", "fig6_thermal_hydraulic_tradeoff", ...
                  "fig7_pareto_fronts", "fig8_front_design_variables", "fig9_optimized_breakdown", ...
                  "fig10_system_curves", "fig11_cluster_layout", "fig12_route_layout", ...
-                 "fig13_route_fronts", "fig14_route_breakdown"];
+                 "fig13_route_fronts", "fig14_route_breakdown", "fig15_pump_overlay"];
         if ~S.opt.enable, names = names([1:6, 11, 12]); end
         for i = 1:numel(figs)
             exportgraphics(figs(i), fullfile(S.figDir, names(i) + ".png"), ...
@@ -1154,23 +1202,11 @@ function T = routeTable(Rc, S, ops, rows, cfgs)
 % at the same design, with the development continued through the turns (the bound).
 q  = ops.qDev(S.opt.iOp);
 iP = find(cfgs.short == "TSC clamped");
-mats = S.opt.materials;
 cells = {};
 for io = 1:numel(Rc)
     R = Rc{io};  p0 = R.p0;  lay = p0.layout;
     up = upstreamResistance(p0, cfgs, rows, iP);
-    list = {baseLabel(), mats.name(mats.k == p0.kcp), struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb), p0.kcp};
-    if S.opt.enable
-        P = R.O.picks(R.O.picks.variant == R.O.variants(1), :);
-        for m = 1:height(mats)
-            for lbl = [R.O.marginLabel, "best, dP <= 5 kPa", sprintf("max margin, dP <= %g kPa", S.opt.dPmax/1e3)]
-                k = find(P.material == mats.name(m) & P.pick == lbl, 1);
-                if isempty(k), continue; end
-                d = struct('N', P.N_ch(k), 'w', P.w_mm(k)*1e-3, 'H', P.H_mm(k)*1e-3, 'tb', P.tb_mm(k)*1e-3);
-                list(end+1, :) = {mats.short(m) + ": " + lbl, mats.name(m), d, mats.k(m)};   %#ok<AGROW>
-            end
-        end
-    end
+    list = routeDesignList(R, S);
     for j = 1:size(list, 1)
         p = applyArch(p0, "TSC", "none");  p.kcp = list{j, 4};
         info = struct('route', R.label, 'passes', lay.nPass, 'design', list{j, 1}, 'material', list{j, 2});
@@ -1190,6 +1226,24 @@ for io = 1:numel(Rc)
     end
 end
 T = struct2table([cells{:}]');
+end
+
+function list = routeDesignList(R, S)
+% Key designs of one route, shared by routeTable and the pump step (Sec. 8): {label, material, design
+% (N, w, H, tb), plate k}. The baseline channels and, with the optimizer, each material's nominal
+% margin pick and best designs within 5 kPa and within the dP cap.
+p0 = R.p0;  mats = S.opt.materials;
+list = {baseLabel(), mats.name(mats.k == p0.kcp), struct('N', p0.Nch, 'w', p0.w, 'H', p0.H, 'tb', p0.tb), p0.kcp};
+if ~S.opt.enable, return; end
+P = R.O.picks(R.O.picks.variant == R.O.variants(1), :);
+for m = 1:height(mats)
+    for lbl = [R.O.marginLabel, "best, dP <= 5 kPa", sprintf("max margin, dP <= %g kPa", S.opt.dPmax/1e3)]
+        k = find(P.material == mats.name(m) & P.pick == lbl, 1);
+        if isempty(k), continue; end
+        d = struct('N', P.N_ch(k), 'w', P.w_mm(k)*1e-3, 'H', P.H_mm(k)*1e-3, 'tb', P.tb_mm(k)*1e-3);
+        list(end+1, :) = {mats.short(m) + ": " + lbl, mats.name(m), d, mats.k(m)};   %#ok<AGROW>
+    end
+end
 end
 
 function printRoutes(Rc, RT, bestLabel, ops, S)
@@ -2766,5 +2820,472 @@ lg.TextColor = C.ink2;  lg.FontSize = 9;
 title(ax, sprintf('Where each coolant route gains or loses (%s load, TSC, per-device clamping, %s, Al plates)', O1.op, O1.tim), ...
     'Color', C.ink1);
 subtitle(ax, 'Hottest device of each design. Tick labels: design, pressure drop at 10 L/min. Labels above the bars: T_j.', ...
+    'Color', C.ink2);
+end
+
+
+%% ===========================================================================
+%  Pump selection (Sec. 8, pump_selection_spec.tex)
+%  ===========================================================================
+
+function P = pumpStudy(S, Rc, RT, ops, cfgs, rows)
+% Pump curve x loop system curve -> operating flow -> T_j for the spec's candidate designs (Sec. 5),
+% at the optimization load (TSC, per-device clamping, best admissible TIM):
+%   dP_sys(V) = dP_cp(V) + dP_loop,ref (V/V_ref)^2,   dP_p(V; s) = s^2 dP_p(V/s),   dP_p = dP_sys.
+fprintf('\n=== Pump selection (pump_selection_spec.tex) ===\n');
+pumpTests();
+q    = ops.qDev(S.opt.iOp);
+iP   = find(cfgs.short == "TSC clamped");
+pr   = Rc{1}.p0;
+Tlim = pr.Tjmax - S.opt.marginK;
+Tcool = pr.Tin + pr.Ndev*q/(pr.rho*S.pump.Vref*pr.cp);     % coolant leaving the plate at V_ref [C]
+
+% Pump curves: digitized points, fit, checks, admissibility (spec Secs. 2-4)
+PC = loadPumpCurves(pumpCatalog(), fullfile(S.here, S.pump.csv));
+for k = 1:numel(PC)
+    PC(k).fit = fitPumpCurve(PC(k).Q, PC(k).dp, PC(k).rated, PC(k).name);
+    [PC(k).admissible, PC(k).why] = pumpAdmissible(PC(k), Tcool, S.pump.tempMargin);
+end
+
+% Designs: the route table's designs, rebuilt the same way; each must reproduce its table row
+D = struct('route', {}, 'design', {}, 'material', {}, 'p', {}, 'd', {}, 'up', {}, 'info', {});
+for i = 1:size(S.pump.designs, 1)
+    route = S.pump.designs(i, 1);  dname = S.pump.designs(i, 2);
+    io = find(cellfun(@(r) r.label == route, Rc), 1);
+    if isempty(io), error('coldPlateStudy:pump', 'Route "%s" not found.', route); end
+    list = routeDesignList(Rc{io}, S);
+    j = find([list{:, 1}] == dname, 1);
+    if isempty(j), error('coldPlateStudy:pump', 'Design "%s" not found on route "%s".', dname, route); end
+    p = applyArch(Rc{io}.p0, "TSC", "none");  p.kcp = list{j, 4};
+    up = upstreamResistance(Rc{io}.p0, cfgs, rows, iP);
+    info = struct('route', route, 'passes', Rc{io}.p0.layout.nPass, 'design', dname, 'material', list{j, 2});
+    rec10 = designRecord(p, list{j, 3}, up, q, info);               % at V_ref = 10 L/min
+    t = RT(RT.route == route & RT.design == dname, :);
+    if height(t) ~= 1 || rec10.dP_kPa ~= t.dP_kPa || rec10.Tj_C ~= t.Tj_C
+        error('coldPlateStudy:pump', 'Design "%s" (%s) does not reproduce the route table.', dname, route);
+    end
+    D(end+1) = struct('route', route, 'design', dname, 'material', list{j, 2}, 'p', p, ...
+        'd', list{j, 3}, 'up', up, 'info', info);                                         %#ok<AGROW>
+end
+fprintf('  PASS: %d designs reproduce the route table at %g L/min (dP and T_j identical)\n', numel(D), S.pump.Vref*60000);
+
+% Operating points: design x pump x rest-of-loop pressure drop
+L = 1/60000;  recs = {};  nRes = 0;
+for i = 1:numel(D)
+    TjAt = @(V) pumpTj(D(i), V, q);
+    for k = 1:numel(PC)
+        f = PC(k).fit;
+        for dPl = S.pump.loopRef
+            sys = @(V) systemCurve(D(i).p, D(i).d, dPl, S.pump.Vref, V);
+            op = operatingPoint(f, 1, sys);
+            r = struct('route', D(i).route, 'design', D(i).design, 'material', D(i).material, ...
+                'pump', PC(k).name, 'pump_class', PC(k).class, 'admissible', PC(k).admissible, ...
+                'dPloop_ref_kPa', dPl/1e3, 'Vdot_Lmin', NaN, 'dP_kPa', NaN, 'dPcp_kPa', NaN, ...
+                'dPloop_kPa', NaN, 'Re', NaN, 'regime', "-", 'u_m_s', NaN, 'Tj_C', NaN, 'margin_K', NaN, ...
+                'meets_margin', false, 'Phyd_W', NaN, 'eta', NaN, 'Pel_W', NaN, 'Pel_basis', "-", ...
+                'Pel_max_datasheet_W', PC(k).Vcurve*PC(k).Imax, 's_opt', NaN, 'Vdot_sopt_Lmin', NaN, ...
+                'Pel_sopt_W', NaN, 'mass_kg', PC(k).mass, 'flags', "-");
+            fl = strings(0);
+            if op.flag ~= "ok", fl(end+1) = op.flag; end                                  %#ok<AGROW>
+            if op.flag == "ok"
+                pv = D(i).p;  pv.Vdot = op.V;
+                [rec, mr] = designRecord(pv, D(i).d, D(i).up, q, D(i).info);
+                dPloop = dPl*(op.V/S.pump.Vref)^2;
+                res = op.dP - (mr.dP + dPloop);
+                nRes = max(nRes, abs(res)/max(op.dP, 1e3));
+                [Phyd, Pel, eta, basis] = pumpPower(PC(k), op, S.pump.etaDefault);
+                r.Vdot_Lmin = op.V/L;  r.dP_kPa = op.dP/1e3;  r.dPcp_kPa = mr.dP/1e3;  r.dPloop_kPa = dPloop/1e3;
+                r.Re = rec.Re;  r.regime = rec.regime;  r.u_m_s = rec.u_m_s;
+                r.Tj_C = rec.Tj_C;  r.margin_K = rec.margin_K;  r.meets_margin = rec.Tj_C <= Tlim;
+                r.Phyd_W = Phyd;  r.eta = eta;  r.Pel_W = Pel;  r.Pel_basis = basis;
+                if op.nRoots > 1, fl(end+1) = "multiple_roots"; end                       %#ok<AGROW>
+                if rec.flag_highU, fl(end+1) = "high_velocity"; end                       %#ok<AGROW>
+                if r.meets_margin                                                        % optional: lowest adequate speed
+                    [s, opS] = lowestSpeed(f, sys, TjAt, Tlim, S.pump.sRange);
+                    r.s_opt = s;  r.Vdot_sopt_Lmin = opS.V/L;  r.Pel_sopt_W = opS.V*opS.dP/eta;
+                end
+            end
+            if ~PC(k).fluidMatch, fl(end+1) = "fluid_mismatch"; end                     %#ok<AGROW>
+            if f.rising, fl(end+1) = "rising_fit"; end                                    %#ok<AGROW>
+            if ~PC(k).admissible, fl(end+1) = "inadmissible (" + PC(k).why + ")"; end  %#ok<AGROW>
+            if ~isempty(fl), r.flags = strjoin(fl, "; "); end
+            recs{end+1} = r;                                                             %#ok<AGROW>
+        end
+    end
+end
+if nRes > 1e-6
+    error('coldPlateStudy:pump', 'An operating point misses dP_p = dP_sys by %.2g (relative).', nRes);
+end
+fprintf('  PASS: every operating point satisfies dP_p = dP_cp + dP_loop (largest residual %.1e relative)\n', nRes);
+T = struct2table([recs{:}]');
+
+% Ranking per design and loop: admissible pumps that keep the margin, by electrical power, then mass
+A = T(T.admissible & T.meets_margin, :);
+R = table();
+if ~isempty(A)
+    G = unique(A(:, {'route', 'design', 'dPloop_ref_kPa'}), 'stable');
+    parts = cell(height(G), 1);
+    for g = 1:height(G)
+        t = A(A.route == G.route(g) & A.design == G.design(g) & A.dPloop_ref_kPa == G.dPloop_ref_kPa(g), :);
+        t = sortrows(t, {'Pel_W', 'mass_kg'});
+        parts{g} = [t(:, {'route', 'design', 'material', 'dPloop_ref_kPa'}), table((1:height(t))', ...
+            'VariableNames', {'rank'}), t(:, {'pump', 'Pel_W', 'mass_kg', 'Vdot_Lmin', 'Tj_C', 'margin_K', ...
+            's_opt', 'Vdot_sopt_Lmin', 'Pel_sopt_W', 'flags'})];
+    end
+    R = vertcat(parts{:});
+end
+
+% Overlay data (Fig. 15): system curves of the overlay route's designs on a flow grid
+V = (0.5:0.5:60)*L;
+sel = find([D.route] == S.pump.overlayRoute);
+O.route = S.pump.overlayRoute;  O.designs = [D(sel).design];  O.V_Lmin = V/L;
+O.dPsys_kPa = cell(numel(sel), 1);
+for a = 1:numel(sel)
+    M = zeros(numel(S.pump.loopRef), numel(V));
+    for l = 1:numel(S.pump.loopRef)
+        M(l, :) = arrayfun(@(v) systemCurve(D(sel(a)).p, D(sel(a)).d, S.pump.loopRef(l), S.pump.Vref, v), V)/1e3;
+    end
+    O.dPsys_kPa{a} = M;
+end
+
+P = struct('catalog', PC, 'fits', pumpFitTable(PC), 'ops', T, 'ranking', R, 'overlay', O, ...
+    'Tcool', Tcool, 'Tlim', Tlim, 'q', q);
+end
+
+function PC = pumpCatalog()
+% The spec's four pumps (Sec. 4) with their data-sheet metadata. Rated points: [flow low, flow high
+% (L/min), pressure (kPa)]. Sources: [1] Davies Craig catalogue p. 15 (EWP.pdf); [2] Pierburg CWA50
+% data sheet (CWA50_EN.pdf); [3] Pierburg CWA100 data sheet (CWA100_EN.pdf); [4] EMP WP32 data sheet
+% (WP32-Water-Pump-2021-1.pdf). The digitized curves are in pumps.csv.
+mk = @(name, maker, cls, src, cfl, match, Vc, spd, fT, sV, gly, gnote, mass, rated, Imax) struct( ...
+    'name', name, 'maker', maker, 'class', cls, 'source', src, 'curveFluid', cfl, 'fluidMatch', match, ...
+    'Vcurve', Vc, 'speed', spd, 'fluidT', fT, 'supplyV', sV, 'glycol', gly, 'glycolNote', gnote, ...
+    'mass', mass, 'rated', rated, 'Imax', Imax);
+PC = [ ...
+    mk("EBP15", "Davies Craig", "aftermarket booster", "EWP.pdf (catalogue p. 15), curve @ 13.0 V [1]", ...
+       "not stated", false, 13.0, "full (13.0 V)", [-40 120], [9 15], false, ...
+       "not stated on the catalogue page", 0.245, [15 15 10], 1.3)
+    mk("CWA50", "Pierburg", "main EV coolant pump", "CWA50_EN.pdf p. 2, diagram @ 80 C, 12.5 V, 50/50 [2]", ...
+       "50/50 water-glycol, 80 C", true, 12.5, "full (PWM), 12.5 V", [-40 110], [8 16], true, ...
+       "water/glycol mixtures (data sheet)", 1.0, [25 25 53; 35 35 25], 7.0)
+    mk("CWA100", "Pierburg", "main EV coolant pump", "CWA100_EN.pdf p. 2, diagram @ 80 C, 12.5 V, 50/50 [3]", ...
+       "50/50 water-glycol, 80 C", true, 12.5, "full (PWM), 12.5 V", [-40 110], [8 16], true, ...
+       "water/glycol mixtures (data sheet)", 1.0, [30 35 75; 40 45 50], 8.5)
+    mk("WP32", "EMP / Concentric", "severe-duty commercial EV", ...
+       "WP32-Water-Pump-2021-1.pdf p. 2, metric chart, 4600 rpm 14 V curve [4]", "not stated", false, 14, ...
+       "4600 rpm", [-40 95], [9 18], false, "not stated in the data sheet", 6.5*0.45359237, zeros(0, 3), 25)];
+end
+
+function PC = loadPumpCurves(PC, file)
+% Digitized full-speed points from pumps.csv (digitizePumpCurves.m), converted to SI (spec Sec. 3).
+T = readtable(file, 'TextType', 'string');
+for k = 1:numel(PC)
+    t = T(T.pump == PC(k).name & T.curve == "full speed", :);
+    if height(t) < 8
+        error('coldPlateStudy:pump', '%s: %d digitized points; the spec asks for at least 8.', PC(k).name, height(t));
+    end
+    t = sortrows(t, 'flow_Lmin');
+    PC(k).Q  = t.flow_Lmin/60000;     % L/min -> m^3/s
+    PC(k).dp = t.dp_kPa*1e3;          % kPa -> Pa
+    PC(k).I  = t.current_A;           % A; NaN where the data sheet gives no current curve
+end
+end
+
+function [ok, why] = pumpAdmissible(pc, Tcool, margin)
+% Admissibility filter of spec Sec. 4, applied as written.
+w = strings(0);
+if pc.fluidT(2) < Tcool + margin, w(end+1) = sprintf("rated fluid T %g C < %.0f C", pc.fluidT(2), Tcool + margin); end
+if pc.fluidT(1) > -40, w(end+1) = "not rated down to -40 C"; end
+if pc.supplyV(1) > 12 || pc.supplyV(2) < 12, w(end+1) = "no 12 V supply"; end
+if numel(pc.Q) < 8 && size(pc.rated, 1) < 2, w(end+1) = "no curve or two rated points"; end
+if ~pc.glycol, w(end+1) = "glycol compatibility not stated"; end
+ok = isempty(w);
+why = strjoin(w, "; ");
+if ok, why = "-"; end
+end
+
+function f = fitPumpCurve(Q, dp, rated, name)
+% Least-squares quadratic dP_p = c0 + c1 V + c2 V^2 (SI) through the digitized full-speed points,
+% valid only on their flow range (spec Sec. 2). Checks: every stated rated point within 10 % (the
+% fitted flow at the stated pressure inside the stated flow range +-10 %; error otherwise) and a
+% non-increasing fit (flag `rising` if it rises by more than 1 % of the shut-off pressure).
+Q = Q(:);  dp = dp(:);
+X = [ones(size(Q)), Q, Q.^2];
+f.c = X\dp;
+f.Qmin = min(Q);  f.Qmax = max(Q);
+res = X*f.c - dp;
+f.rms = sqrt(mean(res.^2));  f.maxErr = max(abs(res));
+Vg = linspace(f.Qmin, f.Qmax, 401);  dg = pumpCurve(f, Vg);
+f.rise = max(dg - cummin(dg));
+f.rising = f.rise > 0.01*max(dp);
+f.rated = rated;  f.ratedQ = NaN(size(rated, 1), 1);  f.ratedOK = false(size(rated, 1), 1);
+for i = 1:size(rated, 1)
+    Pr = rated(i, 3)*1e3;
+    j = find(dg(1:end-1) >= Pr & dg(2:end) < Pr, 1, 'last');       % falling crossing of the stated pressure
+    if ~isempty(j), f.ratedQ(i) = interp1(dg(j:j+1), Vg(j:j+1), Pr)*60000; end
+    f.ratedOK(i) = f.ratedQ(i) >= 0.9*rated(i, 1) && f.ratedQ(i) <= 1.1*rated(i, 2);
+end
+if ~all(f.ratedOK)
+    error('coldPlateStudy:pump', '%s: the fitted curve misses a stated rated point by more than 10 %%.', name);
+end
+end
+
+function dp = pumpCurve(f, V, s)
+% Pump pressure rise at flow V and speed ratio s (affinity laws, spec Sec. 2):
+% dP_p(V; s) = s^2 dP_p(V/s) = c0 s^2 + c1 s V + c2 V^2, valid for V in [s V_min, s V_max].
+if nargin < 3, s = 1; end
+dp = f.c(1)*s^2 + f.c(2)*s*V + f.c(3)*V.^2;
+end
+
+function [dPsys, r] = systemCurve(p, d, dPloopRef, Vref, V)
+% Loop system curve (spec Sec. 2): the cold plate from this model at flow V, plus the rest of the loop
+% as one quadratic loss dP_loop,ref (V/V_ref)^2. At zero flow there is no loss (the model's laminar
+% friction factor is undefined there), which matters for curves that start at shut-off.
+if V <= 0, dPsys = 0;  r = struct();  return; end
+p.Nch = d.N;  p.w = d.w;  p.H = d.H;  p.tb = d.tb;  p.Vdot = V;
+r = coldPlateModel(p);
+dPsys = r.dP + dPloopRef*(V/Vref)^2;
+end
+
+function Tj = pumpTj(Di, V, q)
+% T_j of the hottest device at flow V (same arithmetic as designRecord).
+[~, r] = systemCurve(Di.p, Di.d, 0, 1, V);
+Tj = Di.p.Tin + q*(Di.up.Rjc + Di.up.Rpcb + Di.up.Rtim + r.Rrest);
+end
+
+function op = operatingPoint(f, s, sys, nScan)
+% Root of g(V) = dP_p(V; s) - dP_sys(V) on the pump's data range at speed s (spec Sec. 2): a scan finds
+% the bracket (and counts sign changes), then bisection. The pump curve is never extrapolated:
+% pump_too_weak if g < 0 at the lowest data flow, off_curve if g > 0 at the highest.
+if nargin < 4, nScan = 25; end
+lo = s*f.Qmin;  hi = s*f.Qmax;
+V = linspace(lo, hi, nScan);
+g = zeros(size(V));
+for i = 1:nScan, g(i) = pumpCurve(f, V(i), s) - sys(V(i)); end
+op = struct('V', NaN, 'dP', NaN, 'flag', "ok", 'nRoots', nnz(diff(sign(g)) ~= 0));
+if g(1) < 0, op.flag = "pump_too_weak"; return; end
+if g(end) > 0, op.flag = "off_curve"; return; end
+j = find(g(1:end-1) >= 0 & g(2:end) < 0, 1);
+if isempty(j), j = find(g(1:end-1) >= 0 & g(2:end) <= 0, 1); end   % root exactly at a scan point
+a = V(j);  b = V(j + 1);
+while b - a > 1e-9*hi
+    m = (a + b)/2;
+    if pumpCurve(f, m, s) - sys(m) >= 0, a = m; else, b = m; end
+end
+op.V = (a + b)/2;
+op.dP = pumpCurve(f, op.V, s);
+end
+
+function [s, op] = lowestSpeed(f, sys, TjAt, Tlim, sRange)
+% Lowest speed ratio in sRange whose operating point keeps T_j <= Tlim (spec Sec. 2, optional):
+% bisection, since the flow (and the cooling) rises with s. NaN if full speed already fails.
+[pass, op] = speedOK(f, 1, sys, TjAt, Tlim);
+s = NaN;
+if ~pass, return; end
+[pass, opLo] = speedOK(f, sRange(1), sys, TjAt, Tlim);
+if pass, s = sRange(1);  op = opLo;  return; end
+lo = sRange(1);  hi = 1;
+while hi - lo > 1e-4
+    m = (lo + hi)/2;
+    [pass, om] = speedOK(f, m, sys, TjAt, Tlim);
+    if pass, hi = m;  op = om; else, lo = m; end
+end
+s = hi;
+end
+
+function [pass, op] = speedOK(f, s, sys, TjAt, Tlim)
+op = operatingPoint(f, s, sys, 15);
+pass = op.flag == "ok" && TjAt(op.V) <= Tlim;
+end
+
+function [Phyd, Pel, eta, basis] = pumpPower(pc, op, etaDefault)
+% Hydraulic and electrical power at the full-speed operating point (spec Sec. 2): the data sheet's
+% voltage x current where a current curve is given (EBP15), otherwise eta = etaDefault [A].
+Phyd = op.V*op.dP;
+if any(~isnan(pc.I))
+    Pel = pc.Vcurve*interp1(pc.Q, pc.I, op.V, 'linear');
+    eta = Phyd/Pel;  basis = "V x I (data-sheet current curve)";
+else
+    eta = etaDefault;  Pel = Phyd/eta;  basis = sprintf("eta = %g [A]", etaDefault);
+end
+end
+
+function T = pumpFitTable(PC)
+% One row per pump: source, conditions, admissibility, fit (in kPa and L/min) and rated-point checks.
+L = 1/60000;  recs = {};
+for k = 1:numel(PC)
+    c = PC(k);  f = c.fit;
+    chk = strings(0);
+    for i = 1:size(c.rated, 1)
+        if c.rated(i, 1) == c.rated(i, 2), qs = sprintf("%g", c.rated(i, 1)); else, qs = sprintf("%g-%g", c.rated(i, 1:2)); end
+        chk(end+1) = sprintf("%s L/min @ %g kPa: fit %.1f L/min (%s)", qs, c.rated(i, 3), f.ratedQ(i), ...
+            passMarkWord(f.ratedOK(i)));                                                 %#ok<AGROW>
+    end
+    if isempty(chk), chk = "no rated points given"; end
+    recs{end+1} = struct('pump', c.name, 'maker', c.maker, 'class', c.class, 'source', c.source, ...
+        'curve_fluid', c.curveFluid, 'V_curve', c.Vcurve, 'speed', c.speed, 'fluid_T_min_C', c.fluidT(1), ...
+        'fluid_T_max_C', c.fluidT(2), 'supply_V_min', c.supplyV(1), 'supply_V_max', c.supplyV(2), ...
+        'glycol_stated', c.glycol, 'glycol_note', c.glycolNote, 'mass_kg', c.mass, 'I_max_A', c.Imax, ...
+        'n_points', numel(c.Q), 'flow_min_Lmin', f.Qmin/L, 'flow_max_Lmin', f.Qmax/L, ...
+        'c0_kPa', f.c(1)/1e3, 'c1_kPa_per_Lmin', f.c(2)*L/1e3, 'c2_kPa_per_Lmin2', f.c(3)*L^2/1e3, ...
+        'fit_rms_kPa', f.rms/1e3, 'fit_max_err_kPa', f.maxErr/1e3, 'rising_fit', f.rising, ...
+        'rated_checks', strjoin(chk, "; "), 'admissible', c.admissible, 'inadmissible_reason', c.why);   %#ok<AGROW>
+end
+T = struct2table([recs{:}]');
+end
+
+function s = passMarkWord(tf)
+if tf, s = "pass"; else, s = "FAIL"; end
+end
+
+function pumpTests()
+% Solver, fit and affinity-law checks of spec Secs. 2 and 6; error() on failure.
+L = 1/60000;
+% (a) Spec regression: dP_p = 50 - 0.25 V^2, dP_sys = 0.20 V^2 (kPa, V in L/min) -> V* = sqrt(50/0.45)
+f = struct('c', [50e3; 0; -0.25e3/L^2], 'Qmin', 0, 'Qmax', 14*L);
+op = operatingPoint(f, 1, @(V) 0.20e3*(V/L)^2);
+Vx = sqrt(50/0.45);  Px = 0.20*Vx^2;
+ok = checkLine(sprintf('solver regression (spec): V* = %.4f L/min (exact %.4f)', op.V/L, Vx), abs(op.V/L/Vx - 1), 1e-3);
+ok = checkLine(sprintf('solver regression (spec): dP* = %.3f kPa (exact %.3f)', op.dP/1e3, Px), abs(op.dP/1e3/Px - 1), 1e-3) && ok;
+% (b) Fit: the points of a known quadratic return its coefficients
+c = [70e3; -2e8; -3e11];  Q = linspace(2, 40, 9)'*L;
+g = fitPumpCurve(Q, c(1) + c(2)*Q + c(3)*Q.^2, zeros(0, 3), "test");
+ok = checkLine('pump fit: known quadratic recovered', max(abs(g.c./c - 1)), 1e-9) && ok;
+% (c) Affinity laws: s = 1 is the base curve; at s = 0.5, half the flow gives a quarter of the pressure
+V = 20*L;
+ok = checkLine('affinity laws: s = 1 gives the base curve', abs(pumpCurve(g, V, 1)/pumpCurve(g, V) - 1), 1e-12) && ok;
+ok = checkLine('affinity laws: dP(V/2; s = 0.5) = dP(V)/4', abs(pumpCurve(g, V/2, 0.5)/(pumpCurve(g, V)/4) - 1), 1e-12) && ok;
+% (d) Flags: never extrapolate
+weak   = operatingPoint(f, 1, @(V) 100e3 + 0*V);
+strong = operatingPoint(f, 1, @(V) 0*V);
+ok = checkLine('flag pump_too_weak (system above the pump at the lowest data flow)', double(weak.flag ~= "pump_too_weak"), 0) && ok;
+ok = checkLine('flag off_curve (pump above the system at the highest data flow)', double(strong.flag ~= "off_curve"), 0) && ok;
+if ok
+    fprintf('  PASS: pump solver, fit and affinity-law checks.\n');
+else
+    error('coldPlateStudy:pump', 'One or more pump checks failed (see above).');
+end
+end
+
+function printPumpStudy(P, S)
+% Console summary of Sec. 8.
+F = P.fits;
+fprintf('\n  Pump curves (digitized, quadratic fit on the data range; admissibility per spec Sec. 4, outlet %.1f C + %g K):\n', ...
+    P.Tcool, S.pump.tempMargin);
+for k = 1:height(F)
+    rs = "";  if F.rising_fit(k), rs = ", fit rises over part of its range"; end
+    fprintf('  %-7s %5.1f-%5.1f L/min, fit at 0 flow %5.1f kPa, fit RMS %.2f kPa (max %.2f)%s\n', F.pump(k), ...
+        F.flow_min_Lmin(k), F.flow_max_Lmin(k), F.c0_kPa(k), F.fit_rms_kPa(k), F.fit_max_err_kPa(k), rs);
+    fprintf('          rated: %s\n', F.rated_checks(k));
+    if F.admissible(k)
+        fprintf('          admissible\n');
+    else
+        fprintf('          NOT admissible: %s (computed, not ranked or drawn)\n', F.inadmissible_reason(k));
+    end
+end
+fprintf('  No data sheet gives curves at several speeds: the affinity laws are applied without a data check.\n');
+T = P.ops;  R = P.ranking;  pumps = F.pump';
+fprintf('\n  Operating points at full speed: flow [L/min] / T_j [C] ("+" = keeps the %g K margin; * = not admissible)\n', S.opt.marginK);
+lab = pumps;  lab(~F.admissible') = lab(~F.admissible') + "*";
+fprintf('  %-44s %5s |%s| best admissible pump (P_el; lowest adequate speed)\n', 'design', 'loop', ...
+    strjoin(compose(" %-17s", lab), ""));
+for i = 1:size(S.pump.designs, 1)
+    for dPl = S.pump.loopRef/1e3
+        line = "";
+        for pmp = pumps
+            t = T(T.route == S.pump.designs(i, 1) & T.design == S.pump.designs(i, 2) & T.pump == pmp & T.dPloop_ref_kPa == dPl, :);
+            if isnan(t.Vdot_Lmin)
+                cell1 = extractBefore(t.flags + ";", ";");
+            else
+                mark = "";  if t.meets_margin, mark = "+"; end
+                cell1 = sprintf("%5.1f / %5.1f%s", t.Vdot_Lmin, t.Tj_C, mark);
+            end
+            line = line + sprintf(" %-17s", cell1);
+        end
+        b = R;
+        if ~isempty(R), b = R(R.route == S.pump.designs(i, 1) & R.design == S.pump.designs(i, 2) & R.dPloop_ref_kPa == dPl & R.rank == 1, :); end
+        if isempty(b)
+            best = "none keeps the margin";
+        else
+            best = sprintf("%s (%.1f W; s = %.2f, %.2f W)", b.pump, b.Pel_W, b.s_opt, b.Pel_sopt_W);
+        end
+        fprintf('  %-44s %3g kPa|%s| %s\n', S.pump.designs(i, 1) + ": " + S.pump.designs(i, 2), dPl, line, best);
+    end
+end
+fprintf('  Data-sheet V x I_max: %s.\n', strjoin(compose("%s %.0f W", F.pump, F.V_curve.*F.I_max_A), ", "));
+fprintf(['  Caveats: dP_loop,ref is unsourced [A] and will likely decide the ranking. P_el uses eta = %g [A]\n' ...
+         '  where no current curve is given (CWA, WP32): it can fall far below the real draw at low-pressure\n' ...
+         '  points and exceed V x I_max at high-pressure points, so the P_el ranking is indicative only.\n' ...
+         '  s = %g is the floor of the speed search [A], and the P_el at the lowest speed keeps the\n' ...
+         '  full-speed efficiency [A]. Curves are typical values (Pierburg: reduced speed below 0 C or\n' ...
+         '  12.5 V). Not modeled: NPSH, air entrainment, pumps in series/parallel, the shared-loop branch\n' ...
+         '  pressure.\n'], S.pump.etaDefault, S.pump.sRange(1));
+end
+
+function fig = plotPumpOverlay(P, S, C)
+% Figure 15 (spec Sec. 6, output 1): Fig. 10's left panel extended. For each rest-of-loop pressure drop,
+% the loop system curves of the overlay route's designs, the admissible pumps at full speed (data
+% range only) and the operating points.
+O = P.overlay;  nL = numel(S.pump.loopRef);
+adm = find([P.catalog.admissible]);
+styles = {'-', '--', ':', '-.'};  marks = {'o', 's', '^', 'v'};
+% Designs with the same channels have the same system curve (it does not depend on the plate
+% material or base): draw it once, under a merged label.
+keep = true(1, numel(O.designs));  names = O.designs;
+same = @(M, N) max(abs(M(:) - N(:))) <= 1e-6*max(abs(N(:)));      % equal to refinement round-off
+for i = 2:numel(O.designs)
+    j = find(keep(1:i-1) & cellfun(@(M) same(M, O.dPsys_kPa{i}), O.dPsys_kPa(1:i-1)'), 1);
+    if isempty(j), continue; end
+    keep(i) = false;
+    a = split(names(j), ": ");  b = split(O.designs(i), ": ");
+    if numel(a) == 2 && numel(b) == 2 && a(2) == b(2)
+        names(j) = a(1) + " & " + b(1) + ": " + a(2) + " (same channels)";
+    else
+        names(j) = names(j) + " = " + O.designs(i);
+    end
+end
+fig = figure('Color', C.surface, 'Position', [60 60 1350 950]);
+tl = tiledlayout(fig, 2, 2, 'TileSpacing', 'compact', 'Padding', 'compact');
+h = gobjects(0);  lab = strings(0);
+for l = 1:nL
+    ax = nexttile(tl);  styleAxes(ax, C);  hold(ax, 'on');  ax.XGrid = 'on';  ax.YGrid = 'on';
+    ax.Toolbar.Visible = 'off';
+    if l == 1, ax1 = ax; end
+    for i = find(keep)
+        hl = plot(ax, O.V_Lmin, O.dPsys_kPa{i}(l, :), '-', 'Color', C.cat(i, :), 'LineWidth', 1.75);
+        if l == 1, h(end+1) = hl;  lab(end+1) = names(i); end                            %#ok<AGROW>
+    end
+    for a = 1:numel(adm)
+        pc = P.catalog(adm(a));  f = pc.fit;
+        Vk = linspace(f.Qmin, f.Qmax, 200);
+        hl = plot(ax, Vk*60000, pumpCurve(f, Vk)/1e3, styles{a}, 'Color', C.ink1, 'LineWidth', 2.25);
+        if l == 1, h(end+1) = hl;  lab(end+1) = sprintf("%s at full speed (%g V)", pc.name, pc.Vcurve); end  %#ok<AGROW>
+        for i = find(keep)
+            t = P.ops(P.ops.route == O.route & P.ops.design == O.designs(i) & P.ops.pump == pc.name & ...
+                P.ops.dPloop_ref_kPa == S.pump.loopRef(l)/1e3, :);
+            if ~isnan(t.Vdot_Lmin)
+                plot(ax, t.Vdot_Lmin, t.dP_kPa, marks{a}, 'MarkerSize', 9, 'MarkerFaceColor', C.cat(i, :), ...
+                    'MarkerEdgeColor', C.ink1, 'LineWidth', 1);
+            end
+        end
+    end
+    set(ax, 'XLim', [0 60], 'YLim', [0 110]);
+    title(ax, sprintf('\\DeltaP_{loop,ref} = %g kPa at %g L/min', S.pump.loopRef(l)/1e3, S.pump.Vref*60000), 'Color', C.ink1);
+    xlabel(ax, 'Coolant flow  [L/min]', 'Color', C.ink2);
+    ylabel(ax, 'Pressure rise / loss  [kPa]', 'Color', C.ink2);
+end
+for a = 1:numel(adm)                                   % marker key for the operating points
+    h(end+1) = plot(ax1, NaN, NaN, marks{a}, 'MarkerSize', 9, 'MarkerFaceColor', C.muted, 'MarkerEdgeColor', C.ink1); %#ok<AGROW>
+    lab(end+1) = "operating point with " + P.catalog(adm(a)).name;                                                   %#ok<AGROW>
+end
+lg = legend(ax1, h, lab, 'Box', 'off', 'NumColumns', 3, 'Interpreter', 'none');
+lg.Layout.Tile = 'south';  lg.TextColor = C.ink2;  lg.FontSize = 9;
+out = P.catalog(~[P.catalog.admissible]);
+title(tl, sprintf('Pump selection: pump curves vs. loop system curves at the 1200 RPM load (%.1f W per device), %s', ...
+    P.q, O.route), 'Color', C.ink1, 'FontWeight', 'bold');
+subtitle(tl, {['System curve = cold plate (this model) + rest of the loop \DeltaP_{loop,ref}(V/10 L/min)^2 [A]; ', ...
+    'TSC, per-device clamping, best admissible TIM.'], ...
+    'Pump curves: data-sheet full-speed curves, digitized and fitted (quadratic, drawn on the data range only).', ...
+    char("Not drawn (spec admissibility filter): " + strjoin([out.name] + " (" + [out.why] + ")", ", ") + ".")}, ...
     'Color', C.ink2);
 end

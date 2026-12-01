@@ -1,0 +1,53 @@
+pump,curve,flow_Lmin,dp_kPa,V,fluid,T_C,speed,current_A
+CWA50,full speed,5.356,75.194,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,8.372,74.269,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,11.389,72.326,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,14.405,69.435,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,17.421,65.611,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,20.438,60.808,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,23.454,55.039,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,26.47,48.264,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,29.487,40.585,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,32.503,31.959,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,35.519,22.368,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,38.536,11.798,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA50,full speed,41.552,0.303,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,8.016,99.793,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,12.167,99.404,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,16.319,97.617,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,20.47,94.539,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,24.621,90.078,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,28.772,84.326,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,32.923,77.161,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,37.074,68.611,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,41.225,58.803,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,45.376,47.565,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,49.527,35.067,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,53.679,21.14,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+CWA100,full speed,57.83,6.155,12.5,50/50 water-glycol,80,"full (PWM max), 12.5 V",NaN
+WP32,full speed,0,167.958,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,9.01,171.402,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,17.673,172.968,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,26.337,171.807,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,35,159.924,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,43.663,147.718,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,52.327,133,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,60.99,120.902,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,69.653,104.699,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,78.317,91.547,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,86.98,78.423,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,95.644,64.029,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+WP32,full speed,104.307,50,14,not stated,NaN,"4600 rpm (14 V, 25 A curve)",NaN
+EBP15,full speed,0,19.491,13,not stated,NaN,"full (13.0 V)",0.7781
+EBP15,full speed,1.565,18.923,13,not stated,NaN,"full (13.0 V)",0.7971
+EBP15,full speed,3.05,18.256,13,not stated,NaN,"full (13.0 V)",0.8151
+EBP15,full speed,4.535,17.5,13,not stated,NaN,"full (13.0 V)",0.833
+EBP15,full speed,6.021,16.65,13,not stated,NaN,"full (13.0 V)",0.8511
+EBP15,full speed,7.506,15.701,13,not stated,NaN,"full (13.0 V)",0.8691
+EBP15,full speed,8.991,14.659,13,not stated,NaN,"full (13.0 V)",0.8874
+EBP15,full speed,10.477,13.53,13,not stated,NaN,"full (13.0 V)",0.9051
+EBP15,full speed,11.962,12.309,13,not stated,NaN,"full (13.0 V)",0.923
+EBP15,full speed,13.447,10.994,13,not stated,NaN,"full (13.0 V)",0.9411
+EBP15,full speed,14.933,9.61,13,not stated,NaN,"full (13.0 V)",0.9588
+EBP15,full speed,16.418,8.089,13,not stated,NaN,"full (13.0 V)",0.9771
+EBP15,full speed,17.903,6.524,13,not stated,NaN,"full (13.0 V)",0.995
