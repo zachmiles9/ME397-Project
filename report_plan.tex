@@ -37,8 +37,14 @@ The cold plate design has three parts, plus a check of the finished design:
 \end{enumerate}
 The finished design is then evaluated at the 200\,RPM load as if it were steady. ``Script Fig.~$n$'' below means figure $n$ produced by \f{coldPlateStudy.m}.
 
-\section{Figures: one per part}
+\section{Figures: a setup figure, then one per part}
 \begin{enumerate}[leftmargin=1.6em]
+\item \textbf{Setup: the cold plate layout} (\f{figures/fig16\_cold\_plate\_layout.pdf}, a standalone TikZ drawing, not made by the script).
+  \begin{itemize}
+  \item (a) Exploded view of the top-side-cooled stack: board, six Q-DPAKs with the hottest outlined, TIM pads, copper base and fins, and the adiabatic cover, with the coolant flow direction.
+  \item (b) Section through device row 2 with the model's boundary conditions: heat in through each tab, convection on all channel walls, and an adiabatic cover, plate edges and base underside outside the tabs.
+  \item It shows the hardware and the model, not results, so the three results figures stay one per part. It is drawn for the final design, so its labels preview the result ($T_j = 150.4$\,\degC).
+  \end{itemize}
 \item \textbf{Exploration: script Fig.~1}, the resistance stack of each architecture with its best TIM.
   \begin{itemize}
   \item The board (bottom-side cooling) or the TIM (top-side cooling) dominates every bar. Only top-side cooling with each device clamped separately comes near the 1200\,RPM limit.
@@ -99,14 +105,15 @@ Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream
 \item 50/50 water--glycol at 65\,\degC; $T_{j,max} = 175$\,\degC, so $R_{eff} \le 1.21$\,K/W.
 \end{itemize}
 
-\subsection*{2. Model}
+\subsection*{2. Model (Figure 1)}
 \begin{itemize}
+\item Figure 1(a) is the heat path the network follows: package ($R_{jc}$), TIM, base ($R_{1D}$, $R_{sp}$), channel walls ($R_{conv}$) and coolant ($R_{cal}$). Figure 1(b) gives the boundary conditions.
 \item The resistance network, Eq.~(1), with the component equations (3)--(6).
 \item Assumptions: steady state; losses held constant (no rise with $T_j$); the hottest device is reported.
 \item One sentence on verification.
 \end{itemize}
 
-\subsection*{3. Exploration: where is the bottleneck? (Figure 1)}
+\subsection*{3. Exploration: where is the bottleneck? (Figure 2)}
 \begin{itemize}
 \item The electrically insulating interface is the bottleneck.
 \item Bottom-side cooling through the board adds 0.8--3.4\,K/W (IMS to FR-4) on top of a TIM on the small drain pad, so $R_{eff}$ = 3.0--5.6\,K/W.
@@ -114,7 +121,7 @@ Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream
 \item Even then the package and TIM take 0.78\,K/W of the 1.21\,K/W budget, leaving 0.43\,K/W for the cold plate. The baseline aluminum plate needs 0.50\,K/W, so $T_j = 181$\,\degC.
 \end{itemize}
 
-\subsection*{4. Optimization: how good can the cold plate get? (Figure 2)}
+\subsection*{4. Optimization: how good can the cold plate get? (Figure 3)}
 \begin{itemize}
 \item Design variables: channel count, width and depth, base thickness, and plate material, within machining limits.
 \item Copper reaches 0.16\,K/W at the machining limits: 75 channels, 0.5 $\times$ 5.0\,mm, 5.0\,mm base. That gives $T_j = 150.8$\,\degC{} at 10\,L/min, about 12\,K below the best aluminum plate (162.7\,\degC). Copper is chosen.
@@ -122,7 +129,7 @@ Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream
 \item Coolant route: at equal pressure drop the straight pass with 2 rows of 3 is best. The serpentines need 4--6 times the pressure drop for the same $T_j$.
 \end{itemize}
 
-\subsection*{5. Design: what do we build? (Figure 3)}
+\subsection*{5. Design: what do we build? (Figure 4)}
 \begin{itemize}
 \item Only the CWA50 and the CWA100 pass the admissibility filter: the EBP15 and WP32 data sheets don't state glycol compatibility. The CWA50 is chosen; it needs less power.
 \item At full speed through the worst-case loop ($\Delta P_{loop,ref} = 40$\,kPa), the CWA50 delivers 12.7\,L/min.
