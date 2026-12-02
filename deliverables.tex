@@ -1,0 +1,79 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+% Vector glyphs instead of the bitmap TS1 font (set after hyperref re-declares them).
+\AddToHook{begindocument/end}{%
+  \renewcommand{\textdegree}{\ensuremath{^\circ}}%
+  \renewcommand{\S}{\ensuremath{\mathsection}}}
+\titleformat*{\section}{\large\bfseries}
+\titlespacing*{\section}{0pt}{1.4ex}{0.5ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=0.5pt,topsep=1.5pt,leftmargin=1.3em}
+\setlist[itemize,1]{label=$\bullet$}
+\newcommand{\degC}{\ensuremath{^\circ}C}
+\newcommand{\f}[1]{\texttt{#1}}
+\newcommand{\grp}[1]{\multicolumn{2}{@{}l}{\rule{0pt}{2.6ex}\textbf{#1}}\\[1pt]}
+\renewcommand{\arraystretch}{1.12}
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Cold Plate Design: Deliverables}\\[3pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic) \quad$\bullet$\quad December 2026}
+\end{center}
+
+The design is sized for the 1200\,RPM load at steady state and then checked at the 200\,RPM load. All
+values refer to the hottest of the six devices. Thermal resistances are from the junction (or the
+package case) to the coolant at the plate inlet.
+
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{4.1cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Item} & \textbf{Value} \\
+\midrule
+\grp{Operating conditions}
+Design load & 1200\,RPM, steady state: 90.7\,W per device (Simulink inverter losses split evenly over the six switches, held constant) \\
+Coolant & 50/50 water--glycol, 65\,\degC{} at the plate inlet \\
+Junction limit & $T_{j,max} = 175$\,\degC{} (both device data sheets) \\
+Resistance budget & $R_{eff} \le (175 - 65)\,\mathrm{K} / 90.7\,\mathrm{W} = 1.21$\,K/W, junction to coolant inlet \\
+\grp{Design choices}
+Cooling architecture & Top-side cooled: Infineon IMDQ65R007M2H (Q-DPAK), drain tab facing the cold plate, each device clamped separately; $R_{jc} = 0.16$\,K/W \\
+TIM & Bergquist Hi-Flow 300P, 1.0\,mil, at 50\,psi: $R''_{TIM} = 0.774$\,K\,cm$^2$/W, so $R_{TIM} = 0.624$\,K/W on the 12.0 $\times$ 10.3\,mm tab \\
+Electrical insulation & Provided by the TIM: polyimide film rated 5000\,V\,AC (Henkel data sheet, via \f{tim\_grid.tex}). Its phase change at 55\,\degC{} is below the 65\,\degC{} coolant, so it reflows in service. \\
+Coolant route & 2 rows of 3 devices along the flow; one straight pass through all channels \\
+Cold plate & Copper ($k = 390$\,W/m\,K), 75 $\times$ 67\,mm (the 55 $\times$ 47\,mm cluster plus 10\,mm on every side); 75 channels, 0.50\,mm wide $\times$ 5.0\,mm deep, 0.50\,mm walls, 67\,mm long; 5.0\,mm base under the devices \\
+Pump & Pierburg CWA50 at full speed (12.5\,V); glycol-rated, 12\,V supply, $-40$ to 110\,\degC{} fluid \\
+Rest of the coolant loop & $\Delta P_{loop,ref} = 40$\,kPa at 10\,L/min, scaling with flow squared: the worst case of the 0--40\,kPa range studied (the loop itself is out of scope) \\
+\grp{Performance at 1200 RPM}
+Junction temperature & $T_j = 150.4$\,\degC, 24.6\,K below $T_{j,max}$ \\
+Thermal resistance & TIM + cold plate: \textbf{0.782\,K/W} = 0.624 (TIM) + 0.158 (cold plate: base, spreading, convection and coolant rise). Junction to coolant inlet: $R_{eff} = 0.942$\,K/W, including $R_{jc} = 0.160$\,K/W. \\
+\grp{Operating envelope}
+Coolant flow & 12.7\,L/min, where the pump curve meets the loop curve \\
+Channel flow & 1.13\,m/s, $Re = 845$ (laminar) \\
+Pressure & Pump 71.2\,kPa = cold plate 6.7\,kPa + rest of the loop 64.5\,kPa \\
+Coolant outlet & 65.7\,\degC \\
+Pump power & 15.1\,W hydraulic; about 50\,W electrical ($\eta = 0.3$ assumed; data-sheet maximum 87.5\,W) \\
+Load headroom & Up to 116.7\,W per device at a 65\,\degC{} inlet before $T_j$ reaches 175\,\degC \\
+Coolant headroom & Inlet up to 89.6\,\degC{} at 90.7\,W per device before $T_j$ reaches 175\,\degC \\
+\grp{200 RPM check (as if steady state)}
+Load & 210.8\,W per device \\
+Junction temperature & $T_j = 263.7$\,\degC, 89\,K over the limit. The package and TIM alone raise the junction 165\,K above the plate, more than the 110\,K allowed above the coolant, so no cold plate can carry this load at steady state. The real event is a short transient (a launch or a hill climb); figures to follow. \\
+\bottomrule
+\end{tabularx}
+
+\section*{Assumptions}
+\begin{itemize}
+\item Steady state. Losses do not rise with $T_j$ (no $R_{DS(on)}$ feedback), so the true junction temperature is somewhat higher.
+\item The 50\,psi clamp pressure on each tab (about 43\,N per device) is achievable, and the 0.5\,mm copper channels and walls can be manufactured.
+\item Pump curve digitized from the Pierburg data sheet (80\,\degC, 12.5\,V, 50/50 water--glycol) and fitted with a quadratic. Fluid properties of 50/50 water--glycol at 70\,\degC, held constant.
+\end{itemize}
+
+\section*{Where the numbers come from}
+\f{coldPlateStudy.m} outputs in \f{results/}: \f{pump\_operating\_points.csv} (route \f{2 rows of 3 along the flow}, design \f{Cu: best, dP <= 5 kPa}, pump CWA50, $\Delta P_{loop,ref} = 40$\,kPa); \f{routes.csv} and \f{optimized\_picks.csv} (plate geometry); \f{unit\_tests.csv} (TIM). The headroom and 200\,RPM values follow from $T_j = T_{in} + q\,R_{eff}$ with $R_{eff} = 0.942$\,K/W.
+
+\end{document}

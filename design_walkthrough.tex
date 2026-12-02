@@ -1,0 +1,94 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.6in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{caption,subcaption}
+\usepackage{pdflscape}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+% Vector glyphs instead of the bitmap TS1 font (set after hyperref re-declares them).
+\AddToHook{begindocument/end}{%
+  \renewcommand{\textdegree}{\ensuremath{^\circ}}%
+  \renewcommand{\S}{\ensuremath{\mathsection}}}
+\graphicspath{{figures/}}
+\titleformat*{\section}{\normalsize\bfseries}
+\titlespacing*{\section}{0pt}{1.0ex}{0.3ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2.5pt}
+\setlist{itemsep=0.5pt,topsep=1pt,leftmargin=1.4em}
+\captionsetup{font=small,labelfont=bf,skip=2pt}
+\captionsetup[sub]{font=footnotesize,skip=1pt}
+\newcommand{\degC}{\ensuremath{^\circ}C}
+\renewcommand{\arraystretch}{1.08}
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+
+\begin{center}
+{\large\bfseries Cold Plate Design: How We Got Here}\\[2pt]
+{\small ME 397 project \quad$\bullet$\quad design walkthrough for the team \quad$\bullet$\quad December 2026}
+\end{center}
+
+The design is the end of a chain of choices. Each choice was judged against one number, the
+\textbf{resistance budget}, and the choices were made in order of how much of that budget they control.
+\[
+R_{eff} \le \frac{T_{j,max} - T_{in}}{q} = \frac{175 - 65\ \mathrm{K}}{90.7\ \mathrm{W}} = 1.21\ \mathrm{K/W}
+\qquad\text{(junction to coolant inlet, hottest device, 1200 RPM steady state)}
+\]
+
+\section*{Inputs we varied, and the output of each}
+{\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{2.6cm}>{\raggedright}X>{\raggedright}p{3.6cm}>{\raggedright\arraybackslash}p{3.2cm}@{}}
+\toprule
+\textbf{Input} & \textbf{Options explored} & \textbf{Judged by} & \textbf{Output} \\
+\midrule
+Cooling side, board & Bottom-side on FR-4, filled-via FR-4 or IMS; top-side on one rigid plate; top-side, each device clamped & $R_{eff}$ vs.\ the 1.21\,K/W budget (Fig.~a) & Top-side, each device clamped \\
+TIM & 9 insulating products, 11 product/pressure combinations & Lowest resistance among admissible TIMs & Hi-Flow 300P, 1\,mil, 50\,psi \\
+Coolant route & 2 straight orientations, U-turn, 3-pass serpentine & $T_j$ at equal pressure drop (Fig.~b) & 2 rows of 3, straight \\
+Plate material & Aluminum 6061, copper & Optimized fronts (Fig.~c) & Copper \\
+Channels and base & 2--75 channels, 0.5--20\,mm wide, 1--10\,mm deep, 2--10\,mm base (about 84,000 combinations per material) & Lowest $T_j$ within machining limits (Fig.~c) & 75 $\times$ 0.5 $\times$ 5\,mm, 5\,mm base \\
+Pump & EBP15, CWA50, CWA100, WP32 & Admissible (glycol, 12\,V, temperature), then $T_j$ at the worst-case loop (Fig.~d) & CWA50, full speed \\
+Rest of loop & 0, 10, 20, 40\,kPa at 10\,L/min & Worst case & 40\,kPa \\
+\bottomrule
+\end{tabularx}}
+
+Fixed inputs, not varied: the loss data, the coolant and its 65\,\degC{} inlet, the 2 $\times$ 3 cluster and package dimensions, and $T_{j,max}$.
+
+\section*{The walk, biggest piece of the budget first}
+\begin{enumerate}
+\item \textbf{Where the budget goes (Fig.~a).} The device takes $R_{jc} = 0.16$\,K/W no matter what. Bottom-side cooling loses 0.8--3.4\,K/W in the board alone, so it's out. Top-side cooling with each device clamped and a thin film TIM costs 0.62\,K/W, the biggest single piece. That leaves \textbf{0.43\,K/W for the cold plate}.
+\item \textbf{The route (Fig.~b).} At equal pressure drop the straight pass with 2 rows of 3 is best. The serpentines need 4--6 times the pressure drop for the same $T_j$.
+\item \textbf{How small the plate's share can get (Fig.~c).} The baseline aluminum plate takes 0.50\,K/W, so $T_j = 181$\,\degC. The best copper plate takes \textbf{0.16\,K/W} at the machining limits (75 channels, 0.5 $\times$ 5\,mm, 5\,mm base), giving 150.8\,\degC{} at 10\,L/min. The best aluminum plate gives 162.7\,\degC.
+\item \textbf{Can a real pump deliver it (Fig.~d)?} Only the CWA50 and the CWA100 pass the glycol rule. The CWA50 at full speed through the worst-case loop (40\,kPa) gives 12.7\,L/min. The plate takes only 6.7 of the pump's 71.2\,kPa, which is why optimizing the plate at a fixed 10\,L/min first and matching the pump afterwards was safe.
+\item \textbf{Result.} $T_j = 150.4$\,\degC, 24.6\,K under the limit. TIM + cold plate: 0.782\,K/W. Headroom: up to 116.7\,W per device, or a coolant inlet up to 89.6\,\degC. Full parameter list: \texttt{deliverables.pdf}.
+\item \textbf{Overload check.} The 200\,RPM load (210.8\,W per device), treated as steady, gives 263.7\,\degC. The package and TIM alone raise the junction 165\,K above the plate, against 110\,K allowed above the coolant, so this is beyond any cold plate. How long the transient can last is still to be evaluated.
+\end{enumerate}
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\begin{subfigure}[t]{0.46\linewidth}\centering
+\includegraphics[width=\linewidth]{fig1_architecture_breakdown.png}
+\caption{Where the resistance goes, at the baseline channels (script Fig.~1). Only clamped top-side cooling comes near the 1200\,RPM limit.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.46\linewidth}\centering
+\includegraphics[width=\linewidth]{fig13_route_fronts.png}
+\caption{Coolant routes: lowest $T_j$ vs.\ pressure drop (script Fig.~13). The straight routes (blue: 2 rows of 3; orange: 3 rows of 2) reach a given $T_j$ at the lowest pressure drop. The serpentines catch up only near 50\,kPa.}
+\end{subfigure}
+
+\vspace{4pt}
+\begin{subfigure}[t]{0.46\linewidth}\centering
+\includegraphics[width=\linewidth]{fig7_pareto_fronts.png}
+\caption{Optimized fronts, Al and Cu (script Fig.~7). The chosen plate is the right end of the Cu front, near 5\,kPa (the 10\,K margin line is no longer used).}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.46\linewidth}\centering
+\includegraphics[width=\linewidth]{fig15_pump_overlay.png}
+\caption{Pump curves vs.\ loop curves (script Fig.~15). Chosen point: the green circle on the CWA50 curve in the bottom-right panel (40\,kPa).}
+\end{subfigure}
+\caption{The figures behind each step. Full-size PNGs are in \texttt{figures/}.}
+\end{figure}
+\end{landscape}
+
+\end{document}

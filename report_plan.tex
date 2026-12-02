@@ -1,0 +1,151 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.7in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+% Vector glyphs instead of the bitmap TS1 font (set after hyperref re-declares them).
+\AddToHook{begindocument/end}{%
+  \renewcommand{\textdegree}{\ensuremath{^\circ}}%
+  \renewcommand{\S}{\ensuremath{\mathsection}}}
+\titleformat*{\section}{\large\bfseries}
+\titleformat*{\subsection}{\normalsize\bfseries}
+\titlespacing*{\section}{0pt}{1.4ex}{0.5ex}
+\titlespacing*{\subsection}{0pt}{1.0ex}{0.3ex}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist{itemsep=0.5pt,topsep=1.5pt,leftmargin=1.3em}
+\setlist[itemize,1]{label=$\bullet$}
+\setlist[itemize,2]{label=$\circ$}
+\newcommand{\degC}{\ensuremath{^\circ}C}
+\newcommand{\f}[1]{\texttt{#1}}
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Report Plan: Figures, Equations and Story}\\[3pt]
+{\small ME 397 project (Z.~Miles, H.~Nguyen, S.~Foskic) \quad$\bullet$\quad December 2026 \quad$\bullet$\quad draft, to be refined}
+\end{center}
+
+The cold plate design has three parts, plus a check of the finished design:
+\begin{enumerate}[leftmargin=1.6em]
+\item \textbf{Exploration:} where is the bottleneck? TIMs, cooling architectures and channel geometry against pressure drop.
+\item \textbf{Optimization:} how good can the cold plate get? Junction temperature against pressure drop, over the plate geometry and material.
+\item \textbf{Design:} what do we build? The optimized plate matched to a pump on the market.
+\end{enumerate}
+The finished design is then evaluated at the 200\,RPM load as if it were steady. ``Script Fig.~$n$'' below means figure $n$ produced by \f{coldPlateStudy.m}.
+
+\section{Figures: one per part}
+\begin{enumerate}[leftmargin=1.6em]
+\item \textbf{Exploration: script Fig.~1}, the resistance stack of each architecture with its best TIM.
+  \begin{itemize}
+  \item The board (bottom-side cooling) or the TIM (top-side cooling) dominates every bar. Only top-side cooling with each device clamped separately comes near the 1200\,RPM limit.
+  \item Nothing reaches the 200\,RPM limit: the package and TIM alone (0.78\,K/W) exceed the 0.52\,K/W allowed there.
+  \item Optional panel (b): script Fig.~6 (channel geometry against pumping power), to cover ``channel geometry against pressure drop''. Placing the two existing PNGs as LaTeX subfigures needs no new code.
+  \end{itemize}
+\item \textbf{Optimization: script Fig.~7}, the fronts of lowest $T_j$ against pressure drop.
+  \begin{itemize}
+  \item It shows the fixed-depth sweep against the fully optimized aluminum and copper fronts.
+  \item Returns flatten above about 5\,kPa because the channels reach the machining limits. The floor is set by the package and TIM, not by the plate.
+  \item For the report: drop the 10\,K margin line and the margin-pick labels (no margin is used now), and mark the chosen copper design at the end of the Cu front (4.97\,kPa, 150.8\,\degC{} at 10\,L/min). \emph{To be made.}
+  \end{itemize}
+\item \textbf{Design: a single-panel version of script Fig.~15}, at the worst-case loop ($\Delta P_{loop,ref} = 40$\,kPa).
+  \begin{itemize}
+  \item It shows the CWA50 curve (optionally the CWA100 for contrast) and the chosen plate's loop curve, with its cold-plate part drawn separately.
+  \item It labels the operating point: 12.7\,L/min, $T_j = 150.4$\,\degC, TIM + cold plate 0.782\,K/W. \emph{To be made.}
+  \end{itemize}
+\end{enumerate}
+
+\textbf{Supporting figures for the 200\,RPM check.} These are for review; the report describes their results in words. \emph{To be made.}
+\begin{itemize}
+\item \textbf{S1:} steady-state $T_j$ against heat load per device for the final design. It marks both loads, the $T_{j,max}$ line and the 116.7\,W capacity.
+\item \textbf{S2:} the temperature rise of each layer ($q R_i$) at 90.7\,W and at 210.8\,W, against the 110\,K allowance. At 200\,RPM the TIM alone takes 131.6\,K.
+\item \textbf{S3:} transient $T_j(t)$ after a step from the 1200\,RPM steady state to 210.8\,W, with the time to reach 175\,\degC. It needs the Q-DPAK's transient thermal impedance from the Infineon data sheet, and a typical event length to compare against.
+\end{itemize}
+
+\textbf{Tables} (these don't count toward the figure limit): (a) inputs and requirements; (b) the final design and its operating point, taken from \f{deliverables.pdf}.
+
+\section{Equations to show}
+\begin{align}
+& T_j = T_{in} + q\,R_{eff}, \qquad R_{eff} = R_{jc} + R_{TIM} + R_{1D} + R_{sp} + R_{conv} + R_{cal}\;\;(+\,R_{PCB}\ \text{for bottom-side cooling}) \\
+& R_{eff} \le \frac{T_{j,max} - T_{in}}{q} = 1.21\ \mathrm{K/W}\ \text{at 1200 RPM}\quad(0.52\ \mathrm{K/W}\ \text{at 200 RPM}) \\
+& R_{TIM} = \frac{R''_{TIM}}{A_{TIM}}, \qquad R_{1D} = \frac{t_b}{k\,A_p}, \qquad R_{conv} = \frac{1}{h_{eff} A_p} \\
+& h_{eff} = h\,\frac{w + 2\eta_f H}{w + t_w}, \qquad \eta_f = \frac{\tanh mH}{mH}, \qquad m = \sqrt{\frac{2h}{k\,t_w}}, \qquad h = \frac{Nu\,k_f}{D_h} \\
+& R_{cal} = \frac{n_{up} + \tfrac{1}{2}}{\dot m\,c_p} \\
+& \Delta P_{cp} = \Big(f_D \frac{L}{D_h} + K_\infty + K_{minor}\Big)\frac{\rho u^2}{2} \\
+& \Delta P_{pump}(\dot V) = \Delta P_{cp}(\dot V) + \Delta P_{loop,ref}\,\big(\dot V/\dot V_{ref}\big)^2 \\
+& q_{max} = \frac{T_{j,max} - T_{in}}{R_{eff}}, \qquad T_{in,max} = T_{j,max} - q\,R_{eff}
+\end{align}
+Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream of the one considered, and $\dot V_{ref} = 10$\,L/min. The last line gives the operating envelope.
+
+\section{Described in words only}
+\begin{itemize}
+\item The spreading model: a rectangular-plate series with all six tabs as sources, which captures heating by the neighboring devices.
+\item The Nusselt correlations: developing laminar flow, fully developed flow, Gnielinski for turbulent flow, and a blend across the transition.
+\item The TIM catalog and its admissibility rules (insulating, pressure, reflow).
+\item The optimization method: a grid over channel count, width and depth; the exact optimal base thickness for each design; a Pareto filter; a local polish of the picks.
+\item The coolant-route comparison, in one sentence.
+\item The digitizing and fitting of the pump curves.
+\item Verification: regression against the hand calculations, the published spreading tables, and independent Python checks.
+\end{itemize}
+
+\section{Story outline}
+\subsection*{1. Problem and requirements}
+\begin{itemize}
+\item Six SiC MOSFETs in a 2 $\times$ 3 cluster.
+\item Continuous design load: 90.7\,W per device at 1200\,RPM. Short overload: 210.8\,W at 200\,RPM (a launch or a hill climb).
+\item 50/50 water--glycol at 65\,\degC; $T_{j,max} = 175$\,\degC, so $R_{eff} \le 1.21$\,K/W.
+\end{itemize}
+
+\subsection*{2. Model}
+\begin{itemize}
+\item The resistance network, Eq.~(1), with the component equations (3)--(6).
+\item Assumptions: steady state; losses held constant (no rise with $T_j$); the hottest device is reported.
+\item One sentence on verification.
+\end{itemize}
+
+\subsection*{3. Exploration: where is the bottleneck? (Figure 1)}
+\begin{itemize}
+\item The electrically insulating interface is the bottleneck.
+\item Bottom-side cooling through the board adds 0.8--3.4\,K/W (IMS to FR-4) on top of a TIM on the small drain pad, so $R_{eff}$ = 3.0--5.6\,K/W.
+\item Top-side cooling works only with each device clamped separately and a thin film TIM (Hi-Flow 300P, 0.62\,K/W). One rigid plate needs a thick compliant pad and reaches 2.28\,K/W.
+\item Even then the package and TIM take 0.78\,K/W of the 1.21\,K/W budget, leaving 0.43\,K/W for the cold plate. The baseline aluminum plate needs 0.50\,K/W, so $T_j = 181$\,\degC.
+\end{itemize}
+
+\subsection*{4. Optimization: how good can the cold plate get? (Figure 2)}
+\begin{itemize}
+\item Design variables: channel count, width and depth, base thickness, and plate material, within machining limits.
+\item Copper reaches 0.16\,K/W at the machining limits: 75 channels, 0.5 $\times$ 5.0\,mm, 5.0\,mm base. That gives $T_j = 150.8$\,\degC{} at 10\,L/min, about 12\,K below the best aluminum plate (162.7\,\degC). Copper is chosen.
+\item Returns flatten above about 5\,kPa; the floor is set by the package and TIM.
+\item Coolant route: at equal pressure drop the straight pass with 2 rows of 3 is best. The serpentines need 4--6 times the pressure drop for the same $T_j$.
+\end{itemize}
+
+\subsection*{5. Design: what do we build? (Figure 3)}
+\begin{itemize}
+\item Only the CWA50 and the CWA100 pass the admissibility filter: the EBP15 and WP32 data sheets don't state glycol compatibility. The CWA50 is chosen; it needs less power.
+\item At full speed through the worst-case loop ($\Delta P_{loop,ref} = 40$\,kPa), the CWA50 delivers 12.7\,L/min.
+\item The plate takes 6.7 of the pump's 71.2\,kPa. That is why optimizing the plate at a fixed 10\,L/min first and matching the pump afterwards is justified.
+\item Result: $T_j = 150.4$\,\degC; TIM + cold plate 0.782\,K/W.
+\item Envelope: up to 116.7\,W per device, or a coolant inlet up to 89.6\,\degC, before $T_j$ reaches 175\,\degC.
+\end{itemize}
+
+\subsection*{6. Overload check: the 200\,RPM case (in words; S1--S3 for review)}
+\begin{itemize}
+\item Treated as steady, 210.8\,W per device gives $T_j = 263.7$\,\degC.
+\item The package and TIM alone raise the junction 165\,K above the plate, against 110\,K allowed above the coolant. Even a perfect cold plate would leave about 230\,\degC. The limit is the package and the insulating layer, not the cold plate.
+\item The real event is a transient, and its survivable length is set by the small thermal mass above the TIM. A rough estimate is well under a second, to be confirmed by S3.
+\item Possible remedies (for discussion only): parallel devices, a different insulating interface, or derating at low speed.
+\end{itemize}
+
+\subsection*{7. Limitations and next steps}
+\begin{itemize}
+\item Losses are held constant, so the true $T_j$ is higher.
+\item The rest of the loop is unsourced; 40\,kPa is taken as the worst case.
+\item Pump efficiency $\eta = 0.3$ is assumed, and the pump curves are digitized from data sheets.
+\item The clamp pressure and manufacturing are assumed achievable.
+\item Next step: compare against the collaborator's heat transfer coefficient and $T_j$ model.
+\end{itemize}
+
+\end{document}
