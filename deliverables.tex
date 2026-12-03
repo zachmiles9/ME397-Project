@@ -30,7 +30,8 @@
 
 The design is sized for the 1200\,RPM load at steady state and then checked at the 200\,RPM load. All
 values refer to the hottest of the six devices. Thermal resistances are from the junction (or the
-package case) to the coolant at the plate inlet.
+package case) to the coolant at the plate inlet. The handoff section gives the geometry and the
+cold plate's 1D base resistance for the separate evaluation of the rest of the thermal stack.
 
 \begin{tabularx}{\linewidth}{@{}>{\raggedright}p{4.1cm}>{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -46,12 +47,12 @@ Cooling architecture & Top-side cooled: Infineon IMDQ65R007M2H (Q-DPAK), drain t
 TIM & Bergquist Hi-Flow 300P, 1.0\,mil, at 50\,psi: $R''_{TIM} = 0.774$\,K\,cm$^2$/W, so $R_{TIM} = 0.624$\,K/W on the 12.0 $\times$ 10.3\,mm tab \\
 Electrical insulation & Provided by the TIM: polyimide film rated 5000\,V\,AC (Henkel data sheet, via \f{tim\_grid.tex}). Its phase change at 55\,\degC{} is below the 65\,\degC{} coolant, so it reflows in service. \\
 Coolant route & 2 rows of 3 devices along the flow; one straight pass through all channels \\
-Cold plate & Copper ($k = 390$\,W/m\,K), 75 $\times$ 67\,mm (the 55 $\times$ 47\,mm cluster plus 10\,mm on every side); 75 channels, 0.50\,mm wide $\times$ 5.0\,mm deep, 0.50\,mm walls, 67\,mm long; 5.0\,mm base under the devices \\
+Cold plate & Copper ($k = 390$\,W/m\,K), 75 $\times$ 67\,mm (the 55 $\times$ 47\,mm cluster plus 10\,mm on every side); 75 channels, 0.50\,mm wide $\times$ 5.0\,mm deep, 0.50\,mm walls, 67\,mm long; 5.0\,mm base under the devices (the optimizer's 5.03\,mm, rounded). Full geometry in the handoff section. \\
 Pump & Pierburg CWA50 at full speed (12.5\,V); glycol-rated, 12\,V supply, $-40$ to 110\,\degC{} fluid \\
 Rest of the coolant loop & $\Delta P_{loop,ref} = 40$\,kPa at 10\,L/min, scaling with flow squared: the worst case of the 0--40\,kPa range studied (the loop itself is out of scope) \\
 \grp{Performance at 1200 RPM}
 Junction temperature & $T_j = 150.4$\,\degC, 24.6\,K below $T_{j,max}$ \\
-Thermal resistance & TIM + cold plate: \textbf{0.782\,K/W} = 0.624 (TIM) + 0.158 (cold plate: base, spreading, convection and coolant rise). Junction to coolant inlet: $R_{eff} = 0.942$\,K/W, including $R_{jc} = 0.160$\,K/W. \\
+Thermal resistance & TIM + cold plate: \textbf{0.782\,K/W} = 0.624 (TIM) + 0.158 (cold plate: base 0.015, spreading 0.094, convection 0.043, coolant rise 0.006). Junction to coolant inlet: $R_{eff} = 0.942$\,K/W, including $R_{jc} = 0.160$\,K/W. \\
 \grp{Operating envelope}
 Coolant flow & 12.7\,L/min, where the pump curve meets the loop curve \\
 Channel flow & 1.13\,m/s, $Re = 845$ (laminar) \\
@@ -66,6 +67,47 @@ Junction temperature & $T_j = 263.7$\,\degC, 89\,K over the limit. The package a
 \bottomrule
 \end{tabularx}
 
+\section*{Handoff to the rest of the thermal stack}
+The package, TIM, spreading, convection and coolant-rise terms are evaluated separately. From the cold
+plate, that evaluation takes one value, the 1D conduction through the base, plus the geometry and flow
+below. Coordinates: $x$ across the flow and $y$ along it, from the plate corner on the inlet edge.
+Resistances are per device, for the hottest device, at the operating point (12.7\,L/min).
+
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{4.1cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Item} & \textbf{Value} \\
+\midrule
+\grp{Geometry}
+Plate & Copper, $k = 390$\,W/m\,K; $W \times L = 75 \times 67$\,mm ($x \times y$); one straight pass along $y$ \\
+Base & $t_b = 5.0$\,mm, from the TIM face to the channel floor \\
+Channels and fins & 75 channels in parallel: $w = 0.50$\,mm wide, $H = 5.0$\,mm deep (the fin height), walls (fins) $t_w = 0.50$\,mm thick, pitch 1.00\,mm, 67\,mm long; $D_h = 0.909$\,mm. Base and fins together are 10.0\,mm; the cover is not in the heat path. \\
+Plate area per device & $A_p = W L/6 = 837.5$\,mm$^2$ (the area of a 25 $\times$ 33.5\,mm cell) \\
+Devices & Six Infineon IMDQ65R007M2H (Q-DPAK), 2 rows of 3 along the flow; package outline 15.1 ($x$) $\times$ 21.06 ($y$)\,mm \\
+Heat source and TIM area & Cooling tab 10.33 ($x$) $\times$ 12.01 ($y$)\,mm, $A_{tab} = A_{TIM} = 124.1$\,mm$^2$, uniform heat flux \\
+Tab centroids & $x = 17.55$, 37.50 and 57.45\,mm (columns 1--3); $y = 20.53$\,mm (row 1, upstream) and 46.47\,mm (row 2). Devices are numbered row by row from the inlet; the hottest is device 5 (row 2, middle). \\
+Boundary conditions & Heat enters through each tab; convection on all channel walls; the cover (fin tips), the plate edges and the base underside outside the tabs are adiabatic \\
+\grp{Coolant at the operating point}
+Flow & 12.7\,L/min, split evenly over the 75 channels (0.169\,L/min each); $u = 1.13$\,m/s, $Re = 845$ (laminar, developing) \\
+Properties & 50/50 water--glycol at 70\,\degC, held constant: $\rho = 1038$\,kg/m$^3$, $k_f = 0.42$\,W/m\,K, $c_p = 3494$\,J/kg\,K, $\mu = 1.26$\,mPa\,s ($Pr = 10.5$); inlet 65\,\degC \\
+\grp{Resistances per device (hottest device, 12.7\,L/min)}
+Junction to case & $R_{jc} = 0.160$\,K/W (data sheet) \\
+TIM & $R_{TIM} = R''_{TIM}/A_{tab} = 0.774/1.241 = 0.624$\,K/W \\
+\textbf{Base, 1D conduction} & $R_{1D} = t_b/(k A_p) = 5.0\,\mathrm{mm}/(390\,\mathrm{W/m\,K} \times 837.5\,\mathrm{mm^2}) =$ \textbf{0.0153\,K/W}, the handoff value. It does not depend on the flow. \\
+Spreading (reference) & $R_{sp} = 0.094$\,K/W \\
+Convection (reference) & $R_{conv} = 1/(h_{eff} A_p) = 0.043$\,K/W, with $h = 3290$\,W/m$^2$K on the channel walls, fin efficiency $\eta_f = 0.79$ and $h_{eff} = h\,(w + 2\eta_f H)/(w + t_w) = 27{,}600$\,W/m$^2$K on the footprint \\
+Coolant rise (reference) & $R_{cal} = 4.5/(\dot m c_p) = 0.0059$\,K/W \\
+Total & $R_{eff} = 0.942$\,K/W, so $T_j = 150.4$\,\degC \\
+\bottomrule
+\end{tabularx}
+
+\textbf{Combining $R_{1D}$ with the other terms}
+\begin{itemize}
+\item $R_{1D}$ is referenced to the plate area per device, $A_p$, not to the tab. Pair it with a spreading resistance that is also referenced to $A_p$: Lee et al.\ (1995) with $r_1 = \sqrt{A_{tab}/\pi}$ and $r_2 = \sqrt{A_p/\pi}$, or the rectangular series of Muzychka et al.\ (2003). Do not also add $t_b/(k A_{tab}) = 0.103$\,K/W; that counts the base twice.
+\item Whole-plate form: $t_b/(k W L) = 0.0026$\,K/W carrying the heat of all six devices. It gives the same temperature drop.
+\item The reference $R_{sp}$ uses all six tabs on one plate, so it includes heating by the neighboring devices; a single-device model will give a somewhat different value. $R_{sp}$, $R_{conv}$ and $R_{cal}$ change with the flow; $R_{1D}$ does not.
+\item Coolant rise: the coolant under row 2 carries the heat of row 1 (3 devices) and half of its own row, so $R_{cal} = 4.5/(\dot m c_p)$ with the total mass flow $\dot m = 0.220$\,kg/s. Per column, this is $1.5/(\dot m_{col} c_p)$ with a third of the flow.
+\end{itemize}
+
 \section*{Assumptions}
 \begin{itemize}
 \item Steady state. Losses do not rise with $T_j$ (no $R_{DS(on)}$ feedback), so the true junction temperature is somewhat higher.
@@ -74,6 +116,6 @@ Junction temperature & $T_j = 263.7$\,\degC, 89\,K over the limit. The package a
 \end{itemize}
 
 \section*{Where the numbers come from}
-\f{coldPlateStudy.m} outputs in \f{results/}: \f{pump\_operating\_points.csv} (route \f{2 rows of 3 along the flow}, design \f{Cu: best, dP <= 5 kPa}, pump CWA50, $\Delta P_{loop,ref} = 40$\,kPa); \f{routes.csv} and \f{optimized\_picks.csv} (plate geometry); \f{unit\_tests.csv} (TIM). The headroom and 200\,RPM values follow from $T_j = T_{in} + q\,R_{eff}$ with $R_{eff} = 0.942$\,K/W.
+\f{coldPlateStudy.m} outputs in \f{results/}: \f{final\_design.csv} (handoff section: geometry, flow and the hottest device's resistances with the 5.0\,mm base, from the script's Sec.~3c) and \f{final\_design\_devices.csv} (tab centroids and resistances of every device); \f{pump\_operating\_points.csv} (route \f{2 rows of 3 along the flow}, design \f{Cu: best, dP <= 5 kPa}, pump CWA50, $\Delta P_{loop,ref} = 40$\,kPa); \f{routes.csv} and \f{optimized\_picks.csv} (plate geometry); \f{unit\_tests.csv} (TIM). The headroom and 200\,RPM values follow from $T_j = T_{in} + q\,R_{eff}$ with $R_{eff} = 0.942$\,K/W.
 
 \end{document}

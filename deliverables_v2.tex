@@ -1,0 +1,381 @@
+\documentclass[10pt]{article}
+\usepackage[letterpaper,margin=0.75in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[semibold,lining,scale=0.94]{sourcesanspro}   % sans for headings, labels, figures and tiles
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{booktabs,array,tabularx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,patterns}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+% ---- Palette: text inks and chart chrome; categorical slots 1-7 in their fixed order ----
+\definecolor{ink}{HTML}{191919}
+\definecolor{ink2}{HTML}{666666}
+\definecolor{hair}{HTML}{E7E7E7}
+\definecolor{axisgray}{HTML}{C2C2C2}
+\definecolor{plane}{HTML}{F9F9F9}
+\definecolor{track}{HTML}{E6E6E6}
+\definecolor{s1}{HTML}{257DE0}   % blue
+\definecolor{s2}{HTML}{F47230}   % orange
+\definecolor{s3}{HTML}{00B894}   % aqua
+\definecolor{s4}{HTML}{F2A600}   % yellow
+\definecolor{s5}{HTML}{EE7FAC}   % magenta
+\definecolor{s6}{HTML}{008A17}   % green
+\definecolor{s7}{HTML}{6A4CE2}   % violet
+\definecolor{onyellow}{HTML}{0B0B0B}
+% diagram colors (hardware, not data)
+\definecolor{cu}{HTML}{F3DDCC}
+\definecolor{cuedge}{HTML}{B9835E}
+\definecolor{cuwall}{HTML}{E5C3A9}
+\definecolor{coolant}{HTML}{CCE3FD}
+\definecolor{flow}{HTML}{519CED}
+
+% ---- Layout ----
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.22}
+\setlist{itemsep=1.5pt,topsep=2pt,leftmargin=1.2em}
+\setlist[itemize,1]{label={\color{ink2}$\bullet$}}
+\titleformat{\section}{\sffamily\bfseries\large\color{ink}}{\thesection}{0.6em}{}[{\color{hair}\titlerule[0.8pt]}]
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+\titleformat{\subsection}{\sffamily\bfseries\normalsize\color{ink}}{}{0em}{}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+
+% Label/value tables: labels in gray sans, values ragged right. \leavevmode keeps \color from
+% shifting the first line of a p-cell.
+\newcolumntype{L}[1]{>{\leavevmode\sffamily\color{ink2}\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\leavevmode\sffamily\color{ink2}\raggedright\arraybackslash}X}
+\newcolumntype{V}{>{\raggedright\arraybackslash}X}
+
+\newcommand{\degC}{\ensuremath{^\circ}C}
+\newcommand{\f}[1]{\texttt{#1}}
+\newcommand{\hd}[1]{\leavevmode{\sffamily\bfseries\footnotesize\color{ink2}#1}}   % table header
+\newcommand{\figcap}[1]{{\sffamily\footnotesize\color{ink2}#1}}                     % figure caption line
+\newcommand{\note}[1]{{\raggedright\footnotesize\color{ink2}#1\par}}                % note under a table
+\newcommand{\swatch}[1]{\textcolor{#1}{\rule[-0.05em]{0.75em}{0.75em}}}            % legend key
+
+% ---- Stat tiles ----
+\tcbset{tile/.style={enhanced, colback=plane, colframe=hair, boxrule=0.5pt, arc=3pt,
+  left=7pt, right=5pt, top=6pt, bottom=6pt, fontupper=\sffamily\raggedright}}
+\newcommand{\stat}[4]{% label, value, unit, note
+  \begin{tcolorbox}[tile]
+    {\footnotesize\color{ink2}#1}\par\vspace{3pt}
+    {\color{ink}\bfseries\fontsize{17}{19}\selectfont #2}\,{\color{ink}\small #3}\par\vspace{2pt}
+    {\scriptsize\color{ink2}#4}
+  \end{tcolorbox}}
+
+% ---- Segmented bars: \seg{y0}{x0}{x1}{fill}{label color}{label} (2px gap, 4px corners) ----
+\newcommand{\seg}[6]{%
+  \fill[#4, rounded corners=2.5pt] ([xshift=0.75pt]#2,#1) rectangle ([xshift=-0.75pt]#3,#1+20);
+  \if\relax\detokenize{#6}\relax\else
+    \node[anchor=west, text=#5, inner sep=0pt, font=\sffamily\footnotesize] at ([xshift=5pt]#2,#1+10) {#6};
+  \fi}
+
+\begin{document}
+
+% ============================================================================ title
+{\sffamily\bfseries\fontsize{20}{24}\selectfont\color{ink} Cold plate design: deliverables}\par\vspace{2pt}
+{\sffamily\small\color{ink2} ME 397 project \,$\cdot$\, Z.~Miles, H.~Nguyen, S.~Foskic \,$\cdot$\, December 2026}\par\vspace{6pt}
+Copper micro-channel cold plate for six top-side-cooled SiC MOSFETs in a 2 $\times$ 3 cluster, sized for the
+1200\,RPM load at steady state and checked at the 200\,RPM load. Sections 1--3 refer to the hottest device; the
+handoff in Section 4 treats the six devices as one block. Resistances run from the junction to the coolant at the
+plate inlet.
+
+\vspace{4pt}
+\begin{tcbraster}[raster columns=5, raster equal height, raster column skip=6pt]
+\stat{Junction temperature}{150.4}{\degC}{Hottest device; 24.6\,K below the 175\,\degC{} limit}
+\stat{TIM + cold plate}{0.782}{K/W}{Per device; junction to inlet 0.942 of 1.21\,K/W}
+\stat{Base, 1D conduction}{0.00255}{K/W}{Whole plate, carrying all 544\,W: the handoff value}
+\stat{Coolant flow}{12.7}{L/min}{CWA50 pump at full speed}
+\stat{Cold plate pressure drop}{6.7}{kPa}{Of the pump's 71.2\,kPa}
+\end{tcbraster}
+
+% ============================================================================ 1
+\section{Requirements and design}
+\noindent
+\begin{minipage}[t]{0.465\linewidth}
+\subsection*{Requirements}
+\small
+\begin{tabularx}{\linewidth}{@{}L{2.5cm}V@{}}
+Design load       & 90.7\,W per device, 1200\,RPM \\
+Coolant           & 50/50 water--glycol, 65\,\degC{} at the inlet \\
+Junction limit    & $T_{j,max} = 175$\,\degC \\
+Allowed $R_{eff}$ & $(175 - 65)\,\mathrm{K}/90.7\,\mathrm{W} = 1.21$\,K/W \\
+Overload check    & 210.8\,W per device at 200\,RPM \\
+\end{tabularx}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.5\linewidth}
+\subsection*{Design}
+\small
+\begin{tabularx}{\linewidth}{@{}L{2.3cm}V@{}}
+Package       & Infineon IMDQ65R007M2H (Q-DPAK), top-side cooled, each device clamped \\
+TIM           & Hi-Flow 300P, 1\,mil, 50\,psi; also the electrical insulation \\
+Coolant route & 2 rows of 3 devices, one straight pass \\
+Cold plate    & Copper, 75 channels of 0.5 $\times$ 5.0\,mm, 5.0\,mm base \\
+Pump          & Pierburg CWA50 at full speed (12.5\,V) \\
+Rest of loop  & 40\,kPa at 10\,L/min (worst case studied) \\
+\end{tabularx}
+\end{minipage}
+
+% ============================================================================ 2
+\section{Where the resistance goes (per device)}
+\figcap{Hottest device at 1200\,RPM, in K/W per device. The full upper bar is the 1.21\,K/W allowed; 0.942\,K/W is used.
+The lower bar splits the cold plate's 0.158\,K/W.}
+
+\vspace{4pt}
+\newlength{\bu}\setlength{\bu}{\dimexpr\linewidth*1000/1213\relax}
+\noindent\begin{tikzpicture}[x=\bu, y=1pt]
+  \def\Rjc{0.160}\def\Rtim{0.62403}\def\Rcp{0.158183}\def\Rbud{1.21301}
+  \def\Rod{0.0153081}\def\Rsp{0.0937893}\def\Rcv{0.0432224}
+  \pgfmathsetmacro{\aA}{\Rjc}
+  \pgfmathsetmacro{\aB}{\Rjc+\Rtim}
+  \pgfmathsetmacro{\aC}{\Rjc+\Rtim+\Rcp}
+  \pgfmathsetmacro{\sc}{\Rbud/\Rcp}
+  \pgfmathsetmacro{\bA}{\Rod*\sc}
+  \pgfmathsetmacro{\bB}{(\Rod+\Rsp)*\sc}
+  \pgfmathsetmacro{\bC}{(\Rod+\Rsp+\Rcv)*\sc}
+  % legend of the upper bar, in block order
+  \node[anchor=west, inner sep=0pt, font=\sffamily\footnotesize, text=ink2] at (0,33)
+    {\swatch{s1}\,Package $R_{jc}$\qquad\swatch{s2}\,TIM $R_{TIM}$\qquad\swatch{s3}\,Cold plate (split below)\qquad\swatch{track}\,Margin to $T_{j,max}$};
+  % zoom from the cold plate block to the lower bar
+  \fill[plane] ([xshift=0.75pt]\aB,0) -- ([xshift=-0.75pt]\aC,0) -- ([xshift=-0.75pt]\Rbud,-38) -- ([xshift=0.75pt]0,-38) -- cycle;
+  \draw[axisgray, line width=0.4pt] ([xshift=0.75pt]\aB,0) -- ([xshift=0.75pt]0,-38)
+                                    ([xshift=-0.75pt]\aC,0) -- ([xshift=-0.75pt]\Rbud,-38);
+  % upper bar: the 1.21 K/W budget
+  \seg{0}{0}{\aA}{s1}{white}{0.160}
+  \seg{0}{\aA}{\aB}{s2}{white}{0.624}
+  \seg{0}{\aB}{\aC}{s3}{white}{0.158}
+  \seg{0}{\aC}{\Rbud}{track}{ink2}{0.271}
+  % lower bar: the cold plate's 0.158 K/W
+  \seg{-58}{0}{\bA}{s4}{onyellow}{0.0153}
+  \seg{-58}{\bA}{\bB}{s5}{white}{0.094}
+  \seg{-58}{\bB}{\bC}{s6}{white}{0.043}
+  \seg{-58}{\bC}{\Rbud}{s7}{white}{}
+  % legend of the lower bar, in block order (the coolant-rise block is too narrow for its value)
+  \node[anchor=west, inner sep=0pt, font=\sffamily\footnotesize, text=ink2] at (0,-71)
+    {\swatch{s4}\,Base, 1D conduction $R_{1D}$\qquad\swatch{s5}\,Spreading $R_{sp}$\qquad\swatch{s6}\,Convection $R_{conv}$\qquad\swatch{s7}\,Coolant rise $R_{cal}$ 0.006};
+\end{tikzpicture}
+
+The insulating TIM takes half of the allowed resistance. In the cold plate, spreading from the small tab
+into the base dominates; the 1D conduction through the base is about a tenth of the plate's 0.158\,K/W.
+
+% ============================================================================ 3
+\section{Operating point and envelope}
+\noindent
+\begin{minipage}[t]{0.465\linewidth}
+\small
+\begin{tabularx}{\linewidth}[t]{@{}L{2.5cm}V@{}}
+Coolant flow   & 12.7\,L/min (pump meets loop curve) \\
+Pump pressure  & 71.2\,kPa = plate 6.7 + loop 64.5\,kPa \\
+Pump power     & 15.1\,W hydraulic, about 50\,W electrical \\
+Coolant outlet & 65.7\,\degC \\
+\end{tabularx}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.5\linewidth}
+\small
+\begin{tabularx}{\linewidth}[t]{@{}L{2.9cm}V@{}}
+Max heat per device & 116.7\,W before $T_j$ reaches 175\,\degC{} (65\,\degC{} inlet) \\
+Max coolant inlet   & 89.6\,\degC{} before $T_j$ reaches 175\,\degC{} (90.7\,W per device) \\
+200\,RPM, steady    & $T_j = 263.7$\,\degC, 89\,K over the limit \\
+\end{tabularx}
+
+\vspace{2pt}
+\note{At 200\,RPM the package and TIM alone raise the junction 165\,K above the plate (110\,K allowed above the
+coolant), so no cold plate can carry it at steady state. The real event is a short transient, still to be checked.}
+\end{minipage}
+
+% ============================================================================ 4
+\clearpage
+\section{Handoff: the six devices as one block}
+The rest of the thermal stack is evaluated with the six MOSFETs lumped into one block. The block has a single mean
+junction temperature and carries the total heat, $Q = 6q = 544$\,W at 1200\,RPM. The cold plate hands over one
+value, the 1D conduction through the base over the whole plate, $R_{1D,plate}$. The other terms below are this
+model's reference values on the same basis.
+
+\subsection*{Unified stack (whole cluster, 12.7\,L/min)}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xrr@{}}
+\toprule
+\hd{Term} & \hd{Expression} & \hd{K/W} & \hd{Rise at 544\,W} \\
+\midrule
+Junction to case          & $R_{jc}/6$: six devices in parallel & 0.0267 & 14.5\,K \\
+TIM                       & $R''_{TIM}/(6A_{tab}) = 0.774\ \mathrm{K\,cm^2/W} \,/\, 7.444\ \mathrm{cm^2}$ & 0.1040 & 56.6\,K \\
+Spreading                 & six tabs on one plate, mean of the tabs $/\,6$ & 0.0144 & 7.8\,K \\
+\textbf{Base, 1D conduction} & $\boldsymbol{R_{1D,plate} = t_b/(kWL)} = 5.0\ \mathrm{mm} \,/\, (390\ \mathrm{W/m\,K} \times 5025\ \mathrm{mm^2})$ & \textbf{0.00255} & 1.4\,K \\
+Convection                & $1/(h_{eff,mean}\,WL)$ & 0.0057 & 3.1\,K \\
+Coolant rise              & $1/(2\dot m c_p)$: mean coolant temperature & 0.0007 & 0.4\,K \\
+\midrule
+Junction to coolant inlet & $T_{j,mean} = 65 + 83.8 = 148.8$\,\degC & 0.1539 & 83.8\,K \\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+\vspace{2pt}
+\note{At 200\,RPM ($Q = 1265$\,W) the same stack gives $T_{j,mean} = 259.7$\,\degC. In the per-device model the hottest
+device runs at 150.4\,\degC, 1.7\,K above this mean.}
+
+\subsection*{Using $R_{1D,plate}$}
+\begin{itemize}
+\item \textbf{Total heat.} $R_{1D,plate}$ is referenced to the whole plate, $WL = 5025$\,mm$^2$, and carries the heat of
+  all six devices: 1.4\,K at 544\,W. It does not depend on the flow.
+\item \textbf{Areas.} Put the heat source and the TIM on the six tabs, $6A_{tab} = 744$\,mm$^2$. The 55 $\times$ 47\,mm
+  cluster outline is not a heat path: a TIM spread over it gives 0.030\,K/W instead of 0.104\,K/W and puts
+  $T_{j,mean}$ about 44\,K too low.
+\item \textbf{Spreading.} Take one tab (10.33 $\times$ 12.01\,mm) in its sixth of the plate (a 25 $\times$ 33.5\,mm cell,
+  $t_b = 5.0$\,mm, $h_{eff,mean}$) and divide by 6: Lee et al.\ (1995) gives 0.0142\,K/W, against 0.0144\,K/W for the
+  six-tab series. One 744\,mm$^2$ block at the plate centre overstates spreading about 2.5 times (about 11\,K).
+\item \textbf{Mean conditions.} A mean junction temperature pairs with the plate-mean $h_{eff} = 35{,}100$\,W/m$^2$K and
+  the mean coolant temperature, $T_{in} + Q/(2\dot m c_p)$.
+\end{itemize}
+
+\subsection*{Geometry}
+\note{Coordinates: $x$ across the flow and $y$ along it, from the plate corner on the inlet edge. Dimensions in mm.}
+
+\vspace{4pt}
+\noindent
+\begin{minipage}[b]{0.56\linewidth}\centering
+\begin{tikzpicture}[x=0.085cm, y=0.085cm, font=\sffamily\scriptsize, >={Stealth[length=3.5pt,width=3pt]}]
+  % plate with its channel walls (1 mm pitch)
+  \fill[cu] (0,0) rectangle (75,67);
+  \foreach \i in {1,...,74} {\draw[cuwall, line width=0.25pt] (\i,0) -- (\i,67);}
+  \draw[cuedge, line width=0.6pt] (0,0) rectangle (75,67);
+  % devices: package outlines (below the plate, dashed) and cooling tabs (heat sources, filled)
+  \foreach \c/\cx in {1/17.55, 2/37.50, 3/57.45} {
+    \foreach \r/\cy in {1/20.53, 2/46.47} {
+      \pgfmathtruncatemacro{\n}{3*(\r-1)+\c}
+      \draw[ink2, line width=0.4pt, dash pattern=on 2pt off 1.2pt] (\cx-7.55,\cy-10.53) rectangle (\cx+7.55,\cy+10.53);
+      \ifnum\n=5\relax
+        \fill[ink] (\cx-5.165,\cy-6.005) rectangle (\cx+5.165,\cy+6.005);
+      \else
+        \fill[ink2] (\cx-5.165,\cy-6.005) rectangle (\cx+5.165,\cy+6.005);
+      \fi
+      \node[text=white, font=\sffamily\bfseries\footnotesize] at (\cx,\cy) {\n};
+    }
+  }
+  \node[font=\sffamily\scriptsize, text=ink, fill=cu, inner sep=1pt] at (37.50,54.6) {hottest};
+  % coolant in and out (one straight pass along y)
+  \foreach \x in {8.5, 27.5, 47.5, 66.5} {
+    \draw[->, flow, line width=0.9pt] (\x,1.5) -- (\x,8.5);
+    \draw[->, flow, line width=0.9pt] (\x,58.5) -- (\x,65.5);
+  }
+  \node[anchor=east, text=ink2] at (-1.5,5) {in, 65\,\degC};
+  \node[anchor=east, text=ink2] at (-1.5,62) {out, 65.7\,\degC};
+  \fill[ink] (0,0) circle (0.9);
+  \node[anchor=north east, text=ink2] at (-0.8,-0.5) {$(0,0)$};
+  % overall size
+  \draw[ink2, line width=0.35pt] (0,-1.5) -- (0,-8) (75,-1.5) -- (75,-8);
+  \draw[<->, ink2, line width=0.35pt] (0,-6) -- (75,-6) node[midway, fill=white, inner sep=1.5pt, text=ink2] {$W = 75$ ($x$)};
+  \draw[ink2, line width=0.35pt] (76.5,0) -- (83,0) (76.5,67) -- (83,67);
+  \draw[<->, ink2, line width=0.35pt] (81,0) -- (81,67) node[midway, fill=white, inner sep=1.5pt, rotate=90, text=ink2] {$L = 67$ ($y$, flow)};
+\end{tikzpicture}\par\vspace{2pt}
+\figcap{Plan view: tabs (heat sources) filled, packages dashed, channel walls at 1\,mm pitch.}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.42\linewidth}\centering
+\begin{tikzpicture}[x=0.42cm, y=0.42cm, font=\sffamily\scriptsize, >={Stealth[length=3pt,width=2.6pt]}]
+  % base and fins, true proportions: 6 mm of the 75 mm width
+  \fill[cu] (0,0) rectangle (6,10);
+  \foreach \k in {0,...,5} {\fill[coolant] (\k+0.25,5) rectangle (\k+0.75,10);}
+  \draw[cuedge, line width=0.5pt] (0,10) -- (0,0) -- (6,0) -- (6,10);
+  \foreach \k in {0,...,5} {\draw[cuedge, line width=0.3pt] (\k+0.25,10) -- (\k+0.25,5) -- (\k+0.75,5) -- (\k+0.75,10);}
+  % cover
+  \fill[white] (0,10) rectangle (6,10.7);
+  \fill[pattern=north east lines, pattern color=axisgray] (0,10) rectangle (6,10.7);
+  \draw[axisgray, line width=0.4pt] (0,10) rectangle (6,10.7);
+  % heat in from the tab, through the TIM
+  \foreach \x in {1.5, 3, 4.5} {\draw[->, ink, line width=0.7pt] (\x,-2.2) -- (\x,-0.25);}
+  \node[anchor=north, text=ink2, align=center] at (3,-2.3) {heat in from the tab, through the TIM};
+  % dimensions
+  \draw[ink2, line width=0.35pt] (-0.3,0) -- (-1.4,0) (-0.3,5) -- (-1.4,5) (-0.3,10) -- (-1.4,10);
+  \draw[<->, ink2, line width=0.35pt] (-1.0,0) -- (-1.0,5) node[midway, anchor=east, text=ink] {$t_b = 5.0$};
+  \draw[<->, ink2, line width=0.35pt] (-1.0,5) -- (-1.0,10) node[midway, anchor=east, text=ink] {$H = 5.0$};
+  % leaders
+  \draw[ink2, line width=0.3pt] (5.5,8.6) -- (6.9,8.6) node[anchor=west, text=ink] {channel $w = 0.50$};
+  \draw[ink2, line width=0.3pt] (5.0,6.6) -- (6.9,6.6) node[anchor=west, text=ink] {wall $t_w = 0.50$};
+  \draw[ink2, line width=0.3pt] (5.6,10.35) -- (6.9,10.35) node[anchor=west, text=ink2] {cover, adiabatic};
+  \draw[ink2, line width=0.3pt] (5.6,2.5) -- (6.9,2.5) node[anchor=west, text=ink] {base, copper};
+\end{tikzpicture}\par\vspace{2pt}
+\figcap{Section across the channels, true proportions.}
+\end{minipage}
+
+\vspace{4pt}
+\note{Heat enters uniformly through each tab. Convection acts on all channel walls; the cover (fin tips), the plate
+edges and the base underside outside the tabs are adiabatic.}
+
+\vspace{6pt}
+\noindent
+\begin{minipage}[t]{0.465\linewidth}
+\subsection*{Plate and channels}
+\small
+\begin{tabularx}{\linewidth}{@{}Yl@{}}
+Material, conductivity          & copper, $k = 390$\,W/m\,K \\
+Plate, $W \times L$             & 75 $\times$ 67\,mm \\
+Plate area, $WL$                & 5025\,mm$^2$ \\
+Base thickness, $t_b$           & 5.0\,mm \\
+Channels, $N$                   & 75, all in parallel \\
+Width $w$ / wall $t_w$          & 0.50 / 0.50\,mm \\
+Depth $H$ (fin height)          & 5.0\,mm \\
+Pitch / length                  & 1.00 / 67\,mm \\
+Hydraulic diameter, $D_h$       & 0.909\,mm \\
+Package outline, $x \times y$   & 15.1 $\times$ 21.06\,mm \\
+Tab = TIM area, $x \times y$    & 10.33 $\times$ 12.01\,mm \\
+Tab area, one / all six         & 124.1 / 744.4\,mm$^2$ \\
+Spreading cell, $A_p = WL/6$    & 25 $\times$ 33.5\,mm (837.5\,mm$^2$) \\
+\end{tabularx}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.5\linewidth}
+\subsection*{Coolant at the operating point}
+\small
+\begin{tabularx}{\linewidth}{@{}Yl@{}}
+Flow, total / per channel     & 12.7 / 0.169\,L/min \\
+Mean channel velocity, $u$    & 1.13\,m/s \\
+Reynolds / Graetz number      & 845 (laminar) / 120 \\
+Inlet / outlet                & 65.0 / 65.7\,\degC \\
+Density, $\rho$               & 1038\,kg/m$^3$ \\
+Conductivity, $k_f$           & 0.42\,W/m\,K \\
+Specific heat, $c_p$          & 3494\,J/kg\,K \\
+Viscosity $\mu$ / $Pr$        & 1.26\,mPa\,s / 10.5 \\
+\end{tabularx}
+
+\vspace{2pt}
+\note{50/50 water--glycol, properties at 70\,\degC{} held constant. The flow splits evenly over the channels.}
+
+\vspace{6pt}
+\subsection*{Convection (reference values)}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+\hd{Quantity} & \hd{Plate mean} & \hd{Hottest row} \\
+\midrule
+Wall $h$ (W/m$^2$K)         & 4450     & 3290 \\
+Fin efficiency, $\eta_f$    & 0.74     & 0.79 \\
+$h_{eff}$ (W/m$^2$K)        & 35{,}100 & 27{,}600 \\
+\bottomrule
+\end{tabular*}
+
+\vspace{2pt}
+\note{Developing laminar flow (L\'ev\^eque). The walls act as fins with an adiabatic tip at the cover:
+$h_{eff} = h\,(w + 2\eta_f H)/(w + t_w)$. The unified stack uses the plate mean; the per-device check uses the hottest row.}
+\end{minipage}
+
+% ============================================================================ 5
+\section{Assumptions and sources}
+\begin{itemize}
+\item Steady state. Losses do not rise with $T_j$ (no $R_{DS(on)}$ feedback), so the true junction temperature is somewhat higher.
+\item The 50\,psi clamp pressure on each tab (about 43\,N per device) is achievable, and the 0.5\,mm copper channels and walls can be made.
+\item The pump curve is digitized from the Pierburg data sheet (80\,\degC, 12.5\,V, 50/50 water--glycol) and fitted
+  with a quadratic. The electrical pump power assumes an efficiency of 0.3 (data-sheet maximum 87.5\,W).
+\item The base is 5.0\,mm as built; the optimizer gave 5.03\,mm, which changes $T_j$ by less than 0.001\,K.
+\item Numbers come from \f{coldPlateStudy.m}: \f{results/final\_design.csv} (the \f{cluster} rows for the handoff,
+  plus geometry and coolant), \f{final\_design\_devices.csv} (each device), \f{pump\_operating\_points.csv}
+  (operating point), \f{routes.csv} and \f{optimized\_picks.csv} (geometry), \f{unit\_tests.csv} (TIM). The limits in
+  Section~3 and the 200\,RPM values follow from $T_j = T_{in} + q R_{eff}$.
+\end{itemize}
+
+\end{document}

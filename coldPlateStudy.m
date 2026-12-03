@@ -87,6 +87,12 @@
 %  - ranks the admissible pumps that keep the 10 K margin, and finds the lowest speed that does.
 % The curves are digitized by pump-datasheets/digitizePumpCurves.m (run separately).
 %
+% Sec. 3c (final design, settings in S.final) evaluates the chosen plate at its pump operating point,
+% with the base thickness rounded to its as-built value. It writes the geometry, the resistance
+% breakdown of every device and the whole cluster as one block with a single mean junction temperature
+% (results/final_design.csv, final_design_devices.csv). The cluster rows hand the base's 1D conduction
+% over the whole plate, R_1D,plate = t_b/(k W L), and the rest of the thermal stack to deliverables_v2.tex.
+%
 % Run from this folder:   >> coldPlateStudy
 %  or headless:           matlab -batch "coldPlateStudy"
 % Outputs: figures/*.png, results/*.csv, results/coldPlateStudy.mat
@@ -160,6 +166,13 @@ S.pump.designs = [ ...                 % spec Sec. 5: route, design label in the
     "Serpentine: 3 passes of 2 devices", "Al: 10 K margin pick"];
 S.pump.overlayRoute = "2 rows of 3 along the flow";   % the Fig. 10 designs, drawn in Fig. 15
 
+% Final design (Sec. 3c, deliverables.tex; needs the pump step): the chosen plate, pump and rest of the loop
+S.final.route   = "2 rows of 3 along the flow";
+S.final.design  = "Cu: best, dP <= 5 kPa";
+S.final.pump    = "CWA50";
+S.final.loopRef = 40e3;              % rest of the loop at V_ref: the worst case of S.pump.loopRef [Pa]
+S.final.tbStep  = 0.1e-3;            % as-built base: the optimizer's t_b rounded to this step [m]
+
 S.here = fileparts(mfilename('fullpath'));
 if isempty(S.here), S.here = pwd; end
 S.figDir = fullfile(S.here, 'figures');
@@ -223,6 +236,13 @@ if doPump
     fprintf('Pump selection: %.1f s\n', toc);
 end
 
+%% 3c) Final design: geometry and resistances at its pump operating point (deliverables.tex) --------
+Final = struct();
+if doPump
+    Final = finalDesign(S, Pump, ops, cfgs, rows);
+    printFinalDesign(Final);
+end
+
 %% 4) Figures (1-10: the better straight orientation; 11: both straight; 12-14: all routes) ---
 figs = gobjects(0);
 if S.makeFigures
@@ -274,13 +294,16 @@ if S.saveOutputs
         writetable(Pump.fits,    fullfile(S.resDir, 'pump_fits.csv'));
         writetable(Pump.ops,     fullfile(S.resDir, 'pump_operating_points.csv'));
         writetable(Pump.ranking, fullfile(S.resDir, 'pump_ranking.csv'));
+        writetable(Final.table,   fullfile(S.resDir, 'final_design.csv'));
+        writetable(Final.devices, fullfile(S.resDir, 'final_design_devices.csv'));
     end
     Routes = Rc;                                      % per-route results without the search arrays
     for io = 1:nO
         if isfield(Routes{io}.O, 'D'), Routes{io}.O = rmfield(Routes{io}.O, 'D'); end
     end
+    if isfield(Pump, 'designs'), Pump = rmfield(Pump, 'designs'); end   % rebuilt model inputs, not results
     save(fullfile(S.resDir, 'coldPlateStudy.mat'), 'S', 'p0', 'ops', 'tcat', 'rows', 'cfgs', ...
-        'regTable', 'unitTable', 'sprTable', 'Routes', 'RT', 'iBest', 'Pump');
+        'regTable', 'unitTable', 'sprTable', 'Routes', 'RT', 'iBest', 'Pump', 'Final');
     if ~isempty(figs)
         if ~exist(S.figDir, 'dir'), mkdir(S.figDir); end
         names = ["fig1_architecture_breakdown", "fig2_Tj_vs_q", "fig3_tim_catalog", ...
@@ -2949,7 +2972,7 @@ for a = 1:numel(sel)
 end
 
 P = struct('catalog', PC, 'fits', pumpFitTable(PC), 'ops', T, 'ranking', R, 'overlay', O, ...
-    'Tcool', Tcool, 'Tlim', Tlim, 'q', q);
+    'Tcool', Tcool, 'Tlim', Tlim, 'q', q, 'designs', D);   % designs: reused by finalDesign (Sec. 3c)
 end
 
 function PC = pumpCatalog()
@@ -3288,4 +3311,206 @@ subtitle(tl, {['System curve = cold plate (this model) + rest of the loop \Delta
     'Pump curves: data-sheet full-speed curves, digitized and fitted (quadratic, drawn on the data range only).', ...
     char("Not drawn (spec admissibility filter): " + strjoin([out.name] + " (" + [out.why] + ")", ", ") + ".")}, ...
     'Color', C.ink2);
+end
+
+
+%% ===========================================================================
+%  Final design (Sec. 3c): handoff to the rest of the thermal stack (deliverables.tex)
+%  ===========================================================================
+
+function F = finalDesign(S, Pump, ops, cfgs, rows)
+% The chosen plate (S.final) at its full-speed pump operating point, with the as-built base thickness
+% (the optimizer's t_b rounded to S.final.tbStep). F.table (long format) holds the geometry, the coolant
+% state and the resistance breakdown of the hottest device; F.devices holds every device. R_1D =
+% t_b/(k A_p), the base's 1D conduction on the plate area per device, is the value handed to the rest of
+% the thermal stack; R_sp, R_conv and R_cal are this model's reference values. error() on a failed check.
+fs = S.final;  L = 1/60000;
+q  = ops.qDev(S.opt.iOp);
+i  = find([Pump.designs.route] == fs.route & [Pump.designs.design] == fs.design, 1);
+k  = find([Pump.catalog.name] == fs.pump, 1);
+if isempty(i) || isempty(k)
+    error('coldPlateStudy:final', 'Design "%s" on "%s" or pump %s is not in the pump step.', ...
+        fs.design, fs.route, fs.pump);
+end
+Di = Pump.designs(i);  pc = Pump.catalog(k);  up = Di.up;
+if ~pc.admissible, error('coldPlateStudy:final', 'Pump %s is not admissible (%s).', pc.name, pc.why); end
+p  = Di.p;  p.q = q;                         % p.q sets only the model's own outlet and bulk temperatures
+d  = Di.d;  tbOpt = d.tb;
+d.tb = round(tbOpt/fs.tbStep)*fs.tbStep;     % as built
+op = operatingPoint(pc.fit, 1, @(V) systemCurve(p, d, fs.loopRef, S.pump.Vref, V));
+if op.flag ~= "ok", error('coldPlateStudy:final', 'No operating point for the final design (%s).', op.flag); end
+p.Vdot = op.V;
+[rec, r] = designRecord(p, d, up, q, Di.info);
+[~, kB] = upstreamResistance(Di.p, cfgs, rows, find(cfgs.short == "TSC clamped"));   % TIM row behind up.Rtim
+
+% Checks: the pump step's operating point is reproduced, and the breakdown adds up
+t = Pump.ops(Pump.ops.route == fs.route & Pump.ops.design == fs.design & Pump.ops.pump == fs.pump & ...
+    Pump.ops.dPloop_ref_kPa == fs.loopRef/1e3, :);
+if height(t) ~= 1, error('coldPlateStudy:final', 'The pump step has no single row for the final design.'); end
+lay  = p.layout;
+Ap   = p.Wcp*p.L/p.Ndev;                     % plate area per device [m^2]
+Rsum = up.Rjc + up.Rpcb + up.Rtim + r.R1D + r.Rsp + r.Rconv + r.Rcal;
+fprintf('\n=== Final design (S.final): %s, %s, %s at full speed, rest of the loop %g kPa at %g L/min ===\n', ...
+    fs.route, fs.design, fs.pump, fs.loopRef/1e3, S.pump.Vref/L);
+ok = checkLine('operating flow = pump-step value (dP does not depend on t_b)', abs(op.V/L/t.Vdot_Lmin - 1), 1e-9);
+ok = checkLine(sprintf('T_j change, as-built base %.1f mm vs. optimized %.3f mm [K]', d.tb*1e3, tbOpt*1e3), ...
+    abs(rec.Tj_C - t.Tj_C), 0.01) && ok;
+ok = checkLine('R_1D = t_b/(k W L/N_dev) by hand', abs(r.R1D/(d.tb/(p.kcp*Ap)) - 1), 1e-12) && ok;
+ok = checkLine('R_jc + R_TIM + R_1D + R_sp + R_conv + R_cal = R_eff', abs(Rsum/rec.Reff - 1), 1e-9) && ok;
+if ~ok, error('coldPlateStudy:final', 'A final-design check failed (see above).'); end
+
+% Every device: tab centroid (from the plate corner at the inlet), tab size (as in spreadingFactors), terms
+if lay.longAlongY, tabX = p.tab(2);  tabY = p.tab(1); else, tabX = p.tab(1);  tabY = p.tab(2); end
+iHot  = r.iHot;  n = numel(lay.x);
+mdot  = p.rho*op.V;
+Tout  = p.Tin + p.Ndev*q/(mdot*p.cp);
+TjDev = p.Tin + q*(up.Rjc + up.Rpcb + up.Rtim + r.devRrest);
+F.devices = table((1:n)', lay.row, lay.col, lay.x*1e3, lay.y*1e3, repmat(tabX*1e3, n, 1), ...
+    repmat(tabY*1e3, n, 1), repmat(r.R1D, n, 1), r.devTheta - r.R1D - r.Rconv, repmat(r.Rconv, n, 1), ...
+    r.devRcal, TjDev, (1:n)' == iHot, 'VariableNames', {'device', 'row', 'column', 'x_mm', 'y_mm', ...
+    'tab_x_mm', 'tab_y_mm', 'R1D', 'Rsp', 'Rconv', 'Rcal', 'Tj_C', 'hottest'});
+
+% Whole cluster as one block (the rest-of-stack model): the six devices share one mean junction
+% temperature and carry the total heat N q. Each term keeps the area its heat crosses: R_jc and R_TIM
+% are the N devices in parallel (the TIM on the N tabs, not the cluster outline); the base and the
+% channels use the whole plate. A mean pairs with the plate-mean h_eff and the mean coolant temperature.
+N      = p.Ndev;  Aplate = p.Wcp*p.L;
+iLow   = find(ops.rpm == min(ops.rpm), 1);              % the overload point (200 RPM)
+Qcl    = N*[q, ops.qDev(iLow)];                         % total heat: design load, overload [W]
+fb     = finEfficiency(p, r, r.hbar);                   % fins at the plate-mean wall h
+thB    = mcyEval(p.mcy, d.tb, p.kcp, fb.heff);          % each tab at 1 W, plate-mean h_eff [K/W]
+cl.Rjc   = up.Rjc/N;
+cl.Rpcb  = up.Rpcb/N;
+cl.Rtim  = up.Rtim/N;
+cl.R1D   = d.tb/(p.kcp*Aplate);                         % handoff value
+cl.Rconv = 1/(fb.heff*Aplate);
+cl.Rsp   = mean(thB - N*cl.R1D - N*cl.Rconv)/N;         % mean spreading of the N tabs, in parallel
+sp       = spreadingLee(fb.heff, p.kcp, sqrt(p.Acase/pi), sqrt(Ap/pi), d.tb);
+cl.RspLee = sp.Rsp/N;                                   % cross-check: one tab in its 1/N of the plate
+cl.Rcal  = 1/(2*mdot*p.cp);                             % mean coolant temperature over the plate
+cl.R     = cl.Rjc + cl.Rpcb + cl.Rtim + cl.Rsp + cl.R1D + cl.Rconv + cl.Rcal;
+cl.TjMean = p.Tin + Qcl*cl.R;                           % [design load, overload] [C]
+lumpDev  = (up.Rjc + up.Rpcb + up.Rtim + mean(r.devTheta) + mean(r.devRcal))/N;   % per-device terms, lumped
+ok = checkLine('R_1D,plate x N_dev = per-device R_1D', abs(N*cl.R1D/r.R1D - 1), 1e-12);
+ok = checkLine('mean coolant rise: mean of the devices = 1/(2 mdot c_p)', abs(mean(r.devRcal)/N/cl.Rcal - 1), 1e-12) && ok;
+ok = checkLine('lumped per-device terms reproduce the mean of the six T_j [K]', ...
+    abs(p.Tin + Qcl(1)*lumpDev - mean(TjDev)), 1e-9) && ok;
+if ~ok, error('coldPlateStudy:final', 'A whole-cluster check failed (see above).'); end
+fprintf('  Spreading, whole cluster: six-tab series %.4f K/W; Lee, one tab in its 1/%d of the plate %.4f K/W (ratio %.2f)\n', ...
+    cl.Rsp, N, cl.RspLee, cl.RspLee/cl.Rsp);
+
+% Hottest device: geometry, coolant state and resistance breakdown (x across the flow, y along it)
+C = { ...  % group, quantity, symbol, value, unit, note
+    "design",     "coolant route",                    "-",          fs.route,                 "-",        "one straight pass; inlet edge at y = 0"
+    "design",     "optimizer design",                 "-",          fs.design,                "-",        "results/routes.csv"
+    "design",     "pump",                             "-",          fs.pump,                  "-",        sprintf("full speed; rest of the loop %g kPa at %g L/min", fs.loopRef/1e3, S.pump.Vref/L)
+    "plate",      "material",                         "-",          Di.material,              "-",        ""
+    "plate",      "thermal conductivity",             "k",          p.kcp,                    "W/m-K",    ""
+    "plate",      "width across the flow",            "W",          p.Wcp*1e3,                "mm",       "x; the 2 x 3 cluster plus 10 mm on every side"
+    "plate",      "length along the flow",            "L",          p.L*1e3,                  "mm",       "y; also the channel length"
+    "plate",      "base thickness (as built)",        "t_b",        d.tb*1e3,                 "mm",       sprintf("TIM face to channel floor; optimizer %.3f mm", tbOpt*1e3)
+    "plate",      "channel depth = fin height",       "H",          d.H*1e3,                  "mm",       ""
+    "plate",      "base + fins",                      "t_b + H",    (d.tb + d.H)*1e3,         "mm",       "cover not included (adiabatic, not in the heat path)"
+    "plate",      "channel count",                    "N_ch",       d.N,                      "-",        "all in parallel"
+    "plate",      "channel width",                    "w",          d.w*1e3,                  "mm",       ""
+    "plate",      "wall (fin) thickness",             "t_w",        r.tw*1e3,                 "mm",       ""
+    "plate",      "channel pitch",                    "w + t_w",    r.pitch*1e3,              "mm",       ""
+    "plate",      "hydraulic diameter",               "D_h",        r.Dh*1e3,                 "mm",       "2 w H/(w + H)"
+    "plate",      "depth/width",                      "H/w",        d.H/d.w,                  "-",        ""
+    "plate",      "plate area per device",            "A_p",        Ap*1e6,                   "mm^2",     "W L/N_dev; basis of R_1D and R_conv"
+    "devices",    "package",                          "-",          p.part,                   "-",        "top-side cooled; drain tab faces the TIM"
+    "devices",    "number of devices",                "N_dev",      p.Ndev,                   "-",        sprintf("%d rows along the flow, %d devices per row", lay.nRows, lay.nCols)
+    "devices",    "package outline across the flow",  "-",          lay.outX*1e3,             "mm",       ""
+    "devices",    "package outline along the flow",   "-",          lay.outY*1e3,             "mm",       ""
+    "devices",    "cooling tab across the flow",      "-",          tabX*1e3,                 "mm",       "heat source, uniform flux"
+    "devices",    "cooling tab along the flow",       "-",          tabY*1e3,                 "mm",       ""
+    "devices",    "tab area = TIM area",              "A_tab",      p.Acase*1e6,              "mm^2",     ""
+    "devices",    "hottest device",                   "-",          iHot,                     "-",        sprintf("row %d, column %d; positions in final_design_devices.csv", lay.row(iHot), lay.col(iHot))
+    "TIM",        "product",                          "-",          rows.label(kB),           "-",        "also the electrical insulation (polyimide film)"
+    "TIM",        "area-specific resistance",         "R''",        rows.Rpp(kB)*1e4,         "K-cm^2/W", "measured impedance, interfaces included"
+    "coolant",    "fluid",                            "-",          "50/50 water-ethylene glycol", "-",   "properties at 70 C, held constant"
+    "coolant",    "inlet temperature",                "T_in",       p.Tin,                    "C",        ""
+    "coolant",    "density",                          "rho",        p.rho,                    "kg/m^3",   ""
+    "coolant",    "thermal conductivity",             "k_f",        p.kf,                     "W/m-K",    ""
+    "coolant",    "specific heat",                    "c_p",        p.cp,                     "J/kg-K",   ""
+    "coolant",    "dynamic viscosity",                "mu",         p.mu*1e3,                 "mPa-s",    ""
+    "coolant",    "Prandtl number",                   "Pr",         r.Pr,                     "-",        ""
+    "flow",       "total flow",                       "V",          op.V/L,                   "L/min",    "where the pump curve meets the loop curve"
+    "flow",       "flow per channel",                 "V/N_ch",     op.V/L/d.N,               "L/min",    "even split over the channels"
+    "flow",       "mass flow",                        "mdot",       mdot,                     "kg/s",     ""
+    "flow",       "mean channel velocity",            "u",          r.u,                      "m/s",      ""
+    "flow",       "Reynolds number",                  "Re",         r.Re,                     "-",        regimeName(r.regimeCode)
+    "flow",       "Graetz number",                    "Gz",         r.Gz,                     "-",        "D_h Re Pr/L"
+    "flow",       "cold plate pressure drop",         "dP_cp",      r.dP/1e3,                 "kPa",      "friction + K(inf) + K_minor"
+    "flow",       "pump pressure rise",               "dP_pump",    op.dP/1e3,                "kPa",      "cold plate + rest of the loop"
+    "flow",       "coolant outlet",                   "T_out",      Tout,                     "C",        ""
+    "convection", "wall h at the hottest device",     "h",          r.hN,                     "W/m^2-K",  "laminar, developing (Leveque), position factor"
+    "convection", "plate-mean wall h",                "h_mean",     r.hbar,                   "W/m^2-K",  ""
+    "convection", "fin efficiency",                   "eta_f",      r.etaF,                   "-",        "walls as fins, adiabatic tip at the cover"
+    "convection", "effective h on the footprint",     "h_eff",      r.heff,                   "W/m^2-K",  "h (w + 2 eta_f H)/(w + t_w)"
+    "resistance", "junction to case",                 "R_jc",       up.Rjc,                   "K/W",      "data sheet"
+    "resistance", "TIM",                              "R_TIM",      up.Rtim,                  "K/W",      "R''/A_tab"
+    "resistance", "base, 1D conduction, per device",  "R_1D",       r.R1D,                    "K/W",      "t_b/(k A_p); the per-device share of R_1D,plate"
+    "resistance", "base, spreading (reference)",      "R_sp",       r.Rsp,                    "K/W",      "relative to A_p; rectangular series with all six tabs (Muzychka et al. 2003)"
+    "resistance", "convection (reference)",           "R_conv",     r.Rconv,                  "K/W",      "1/(h_eff A_p)"
+    "resistance", "coolant rise (reference)",         "R_cal",      r.Rcal,                   "K/W",      sprintf("%g/(mdot c_p): devices upstream plus half of the own row", lay.calFactor(iHot))
+    "resistance", "cold plate",                       "R_cp",       r.Rrest,                  "K/W",      "R_1D + R_sp + R_conv + R_cal"
+    "resistance", "TIM + cold plate",                 "-",          (up.Rtim + r.Rrest),      "K/W",      ""
+    "resistance", "junction to coolant inlet",        "R_eff",      rec.Reff,                 "K/W",      "hottest device"
+    "result",     "heat per device",                  "q",          q,                        "W",        sprintf("%s, steady state", ops.name(S.opt.iOp))
+    "result",     "junction temperature",             "T_j",        rec.Tj_C,                 "C",        sprintf("hottest device; T_j,max = %g C", p.Tjmax)
+    "cluster",    "devices lumped into one block",    "N",          N,                        "-",        "one mean junction temperature for the cluster"
+    "cluster",    "total heat, design load",          "Q",          Qcl(1),                   "W",        ops.name(S.opt.iOp)
+    "cluster",    "total heat, overload",             "Q_200",      Qcl(2),                   "W",        ops.name(iLow)
+    "cluster",    "heat-source and TIM area",         "N A_tab",    N*p.Acase*1e6,            "mm^2",     "the six tabs; the 55 x 47 mm cluster outline is not a heat path"
+    "cluster",    "plate area",                       "W L",        Aplate*1e6,               "mm^2",     "basis of R_1D,plate and R_conv,plate"
+    "cluster",    "cell per device for spreading",    "A_p",        Ap*1e6,                   "mm^2",     sprintf("%.1f x %.1f mm, one tab per cell", p.Wcp/lay.nCols*1e3, p.L/lay.nRows*1e3)
+    "cluster",    "fin efficiency, plate mean",       "eta_f,mean", fb.etaF,                  "-",        "at the plate-mean wall h"
+    "cluster",    "effective h, plate mean",          "h_eff,mean", fb.heff,                  "W/m^2-K",  "h_mean (w + 2 eta_f H)/(w + t_w)"
+    "cluster",    "junction to case",                 "R_jc/N",     cl.Rjc,                   "K/W",      "six devices in parallel"
+    "cluster",    "TIM",                              "R_TIM/N",    cl.Rtim,                  "K/W",      "R''/(N A_tab)"
+    "cluster",    "base, spreading (reference)",      "R_sp,cl",    cl.Rsp,                   "K/W",      "six-tab series at h_eff,mean: mean of the tabs / N"
+    "cluster",    "base, spreading (Lee cross-check)", "R_sp,Lee",  cl.RspLee,                "K/W",      "one tab in its cell (Lee et al. 1995), centre value / N"
+    "cluster",    "base, 1D conduction (handoff)",    "R_1D,plate", cl.R1D,                   "K/W",      "t_b/(k W L); carries the total heat; does not depend on the flow"
+    "cluster",    "convection (reference)",           "R_conv,plate", cl.Rconv,               "K/W",      "1/(h_eff,mean W L)"
+    "cluster",    "coolant rise, mean (reference)",   "R_cal,mean", cl.Rcal,                  "K/W",      "1/(2 mdot c_p): mean coolant temperature over the plate"
+    "cluster",    "junction to coolant inlet",        "R_cl",       cl.R,                     "K/W",      "sum of the cluster terms; T_j,mean = T_in + Q R_cl"
+    "cluster",    "mean junction temperature",        "T_j,mean",   cl.TjMean(1),             "C",        sprintf("design load; hottest device %.2f C (per-device model)", rec.Tj_C)
+    "cluster",    "mean junction temperature, overload", "T_j,mean,200", cl.TjMean(2),       "C",        "as if steady"
+    };
+val = strings(size(C, 1), 1);
+for j = 1:size(C, 1)
+    v = C{j, 4};
+    if isnumeric(v) || islogical(v), val(j) = string(sprintf('%.6g', v)); else, val(j) = string(v); end
+end
+F.table = table(string(C(:, 1)), string(C(:, 2)), string(C(:, 3)), val, string(C(:, 5)), string(C(:, 6)), ...
+    'VariableNames', {'group', 'quantity', 'symbol', 'value', 'unit', 'note'});
+F.summary = struct('route', fs.route, 'design', fs.design, 'pump', fs.pump, 'loopRef_kPa', fs.loopRef/1e3, ...
+    'material', Di.material, 'k', p.kcp, 'W_mm', p.Wcp*1e3, 'L_mm', p.L*1e3, 'tb_mm', d.tb*1e3, ...
+    'tbOpt_mm', tbOpt*1e3, 'N', d.N, 'w_mm', d.w*1e3, 'H_mm', d.H*1e3, 'tw_mm', r.tw*1e3, 'Ap_mm2', Ap*1e6, ...
+    'Vdot_Lmin', op.V/L, 'u_m_s', r.u, 'Re', r.Re, 'regime', regimeName(r.regimeCode), 'dPcp_kPa', r.dP/1e3, ...
+    'Tout_C', Tout, 'iHot', iHot, 'q', q, 'Rjc', up.Rjc, 'Rtim', up.Rtim, 'R1D', r.R1D, 'Rsp', r.Rsp, ...
+    'Rconv', r.Rconv, 'Rcal', r.Rcal, 'Rcp', r.Rrest, 'Reff', rec.Reff, 'Tj_C', rec.Tj_C, ...
+    'Ncl', N, 'Qcl', Qcl(1), 'Qcl200', Qcl(2), 'R1Dplate', cl.R1D, 'RjcCl', cl.Rjc, 'RtimCl', cl.Rtim, ...
+    'RspCl', cl.Rsp, 'RspLee', cl.RspLee, 'RconvCl', cl.Rconv, 'RcalCl', cl.Rcal, 'Rcl', cl.R, ...
+    'TjMean', cl.TjMean(1), 'TjMean200', cl.TjMean(2), 'heffMean', fb.heff, 'etaMean', fb.etaF);
+end
+
+function printFinalDesign(F)
+% Console summary of the final design (Sec. 3c).
+s = F.summary;
+fprintf('  Plate: %s, %.0f x %.0f mm; base %.1f mm as built (optimizer %.3f mm); %d channels %.2f x %.1f mm, walls %.2f mm\n', ...
+    s.material, s.W_mm, s.L_mm, s.tb_mm, s.tbOpt_mm, s.N, s.w_mm, s.H_mm, s.tw_mm);
+fprintf('  Flow: %.2f L/min (%.3f L/min per channel), u = %.2f m/s, Re = %.0f (%s), dP_cp = %.2f kPa, T_out = %.2f C\n', ...
+    s.Vdot_Lmin, s.Vdot_Lmin/s.N, s.u_m_s, s.Re, s.regime, s.dPcp_kPa, s.Tout_C);
+fprintf('  Base, 1D conduction (handoff): R_1D,plate = t_b/(k W L) = %.1f mm/(%g W/m-K x %.0f x %.0f mm) = %.5f K/W (%.4f K/W per device)\n', ...
+    s.tb_mm, s.k, s.W_mm, s.L_mm, s.R1Dplate, s.R1D);
+fprintf('  Hottest device %d: R_jc %.3f + R_TIM %.3f + R_1D %.4f + R_sp %.4f + R_conv %.4f + R_cal %.4f = R_eff %.4f K/W\n', ...
+    s.iHot, s.Rjc, s.Rtim, s.R1D, s.Rsp, s.Rconv, s.Rcal, s.Reff);
+fprintf('  T_j = %.2f C at %.1f W per device; TIM + cold plate %.4f K/W (cold plate %.4f K/W)\n', ...
+    s.Tj_C, s.q, s.Rtim + s.Rcp, s.Rcp);
+fprintf(['  Whole cluster as one block (%d devices, h_eff,mean %.0f W/m^2-K): R_jc/N %.4f + R_TIM/N %.4f + R_sp %.4f\n' ...
+         '    + R_1D,plate %.5f + R_conv %.5f + R_cal,mean %.5f = %.4f K/W -> mean T_j %.2f C at %.0f W (%.1f C at %.0f W)\n'], ...
+    s.Ncl, s.heffMean, s.RjcCl, s.RtimCl, s.RspCl, s.R1Dplate, s.RconvCl, s.RcalCl, s.Rcl, s.TjMean, s.Qcl, ...
+    s.TjMean200, s.Qcl200);
 end
