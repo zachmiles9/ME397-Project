@@ -1,6 +1,6 @@
 % fig16_cold_plate_layout.tex -- layout of the final cold plate design (ME 397 project).
-% (a) exploded 3D view of the top-side-cooled stack; (b) section A-A through device row 2 with the
-% boundary conditions the model (coldPlateStudy.m) uses.
+% (a) exploded 3D view of the top-side-cooled stack; (b) cross section through device row 2, in true
+% proportions, with the boundary conditions the model (coldPlateStudy.m) uses.
 % Build:  pdflatex fig16_cold_plate_layout.tex   (standalone; needs TikZ and tikz-3dplot)
 % PNG:    pdftoppm -r 300 -png -singlefile fig16_cold_plate_layout.pdf fig16_cold_plate_layout
 \documentclass[border=4pt]{standalone}
@@ -32,13 +32,12 @@
 \def\uch{1.13}    % channel velocity [m/s]
 \def\Tin{65}      % coolant inlet [C]
 \def\Tout{65.7}   % coolant outlet [C]
-\def\Tjhot{150.4} % junction temperature of the hottest device (row 2, middle) [C]
 % TIM: unit_tests.csv and tim_grid.tex (Bergquist Hi-Flow 300P, 1.0 mil, 50 psi)
 \def\Rtim{0.774}  % area-specific resistance [K cm^2/W]
 \def\Vins{5000}   % rated breakdown [V AC]
 
 % ---- Drawing-only dimensions (schematic, not from the model) ---------------------------------------
-\def\zBrd{0}    \def\tBrd{1.6}   % power board
+\def\zBrd{0}    \def\tBrd{1.6}   % PCB
 \def\tPkg{2.3}  \def\tTab{0.3}   % package body, copper tab
 \def\zTim{10}   \def\tTim{0.4}   % TIM pads (lifted; drawn 0.4 mm thick)
 \def\zBase{47}                   % plate base (lifted clear of the device layer)
@@ -88,7 +87,7 @@
   \pgfmathsetmacro{\zCovT}{\zCov+\tCov}
   \pgfmathsetmacro{\zArr}{\zFin+0.85*\Hch}   % flow arrows: upper part of the channel layer
 
-  % power board (context only)
+  % PCB (context only)
   \cuboid{-4}{\W+4}{-4}{\L+4}{\zBrd}{\zPkg}{board}{0.5}
   % packages with their copper tabs: back row first, then left to right
   \foreach \yc in {\yB,\yA}{
@@ -96,8 +95,6 @@
       \cuboid{\xc-\pkgX/2}{\xc+\pkgX/2}{\yc-\pkgY/2}{\yc+\pkgY/2}{\zPkg}{\zTab}{pkg}{1}
       \cuboid{\xc-\tabX/2}{\xc+\tabX/2}{\yc-\tabY/2}{\yc+\tabY/2}{\zTab}{\zTabT}{copper}{1}
     }}
-  \draw[ink, line width=1.1pt] ({\xB-\tabX/2},{\yB-\tabY/2},\zTabT) -- ({\xB+\tabX/2},{\yB-\tabY/2},\zTabT)
-        -- ({\xB+\tabX/2},{\yB+\tabY/2},\zTabT) -- ({\xB-\tabX/2},{\yB+\tabY/2},\zTabT) -- cycle;
   % heat from each tab into its TIM pad
   \foreach \yc in {\yB,\yA}{\foreach \xc in {\xA,\xB,\xC}{
       \draw[heatarrow] (\xc,\yc,\zTabT+0.5) -- (\xc,\yc,\zTim-0.6);}}
@@ -133,15 +130,9 @@
   \foreach \xc in {14,37.5,61}{\draw[flowarrow, coolant] (\xc,-14,\zArr) -- (\xc,-2.5,\zArr);}
   % cover (lifted, see-through)
   \cuboid{0}{\W}{0}{\L}{\zCov}{\zCovT}{cover}{0.3}
-  % row tags on the board
+  % row tags on the PCB
   \node[font=\scriptsize, text=ink, anchor=east] at (4,\yA,\zPkg) {row 1};
   \node[font=\scriptsize, text=ink, anchor=east] at (4,\yB,\zPkg) {row 2};
-  % axis key
-  \begin{scope}[shift={(-10,-42,\zBrd)}]
-    \draw[-{Latex[length=3pt]}, ink2] (0,0,0) -- (12,0,0) node[below, font=\scriptsize, text=ink] {$x$};
-    \draw[-{Latex[length=3pt]}, ink2] (0,0,0) -- (0,12,0) node[right, font=\scriptsize, text=ink] {$y$, flow};
-    \draw[-{Latex[length=3pt]}, ink2] (0,0,0) -- (0,0,12) node[above, font=\scriptsize, text=ink] {$z$};
-  \end{scope}
   % anchors for the labels
   \coordinate (aCov)  at (\W,\L*0.9,\zCovT);
   \coordinate (aFin)  at (\W,\L*0.75,\zFinT-1);
@@ -159,32 +150,32 @@
 \node[lab, anchor=west] (lFin)  at (\labx, 4.15) {\textbf{Copper fins:} \Nch{} channels,\\ \wch\,mm wide $\times$ \Hch\,mm deep,\\ \tw\,mm walls, 1.0\,mm pitch};
 \node[lab, anchor=west] (lBase) at (\labx, 3.0) {\textbf{Copper base:} \W{} $\times$ \L\,mm,\\ 5.0\,mm thick, $k = \kCu$\,W/m\,K};
 \node[lab, anchor=west] (lTim)  at (\labx, 1.75) {\textbf{TIM:} Hi-Flow 300P, 1\,mil, 50\,psi;\\ electrical insulation, \Vins\,V\,AC};
-\node[lab, anchor=west] (lPkg)  at (\labx, 0.6) {\textbf{6 Q-DPAK} (IMDQ65R007M2H),\\ top-side cooled, $q = \qdev$\,W each;\\ hottest (outlined): $T_j = \Tjhot$\,\textdegree C};
-\node[lab, anchor=west] (lBrd)  at (\labx, -0.5) {\textbf{Power board:} not in\\ the heat path};
+\node[lab, anchor=west] (lPkg)  at (\labx, 0.77) {\textbf{6 Q-DPAK} (IMDQ65R007M2H),\\ top-side cooled, $q = \qdev$\,W each};
+\node[lab, anchor=west] (lBrd)  at (\labx, -0.02) {\textbf{PCB:} not in the heat path};
 \foreach \a/\l in {aCov/lCov, aFin/lFin, aBase/lBase, aTim/lTim, aPkg/lPkg, aBrd/lBrd}{\draw[lead] (\a) -- (\l.west);}
 \node[lab, anchor=east, text=coolant!70!black] at ($(aIn)+(-0.5,0.1)$) {\textbf{Coolant in:}\\ 50/50 water--glycol\\ \Tin\,\textdegree C, \flow\,L/min\\ (CWA50 pump)};
 \node[lab, anchor=south, text=warm!80!black] at ($(aOut)+(0,0.12)$) {\textbf{Out:} \Tout\,\textdegree C};
 \node[font=\bfseries\small, anchor=west] at (-2.6, 7.05) {(a)};
-\node[font=\footnotesize, anchor=west] at (-2.05, 7.05) {Exploded view (layers lifted apart; true positions joined by dashed lines)};
+\node[font=\footnotesize, anchor=west] at (-2.05, 7.05) {Exploded view};
 
-% ===================================== (b) section A-A ==============================================
-\def\ySec{-7.9}
-\node[font=\bfseries\small, anchor=west] at (-2.6, -2.3) {(b)};
-\node[font=\footnotesize, anchor=west] at (-2.05, -2.3) {Section A--A through device row 2, looking downstream (vertical scale $\times 2$)};
-\begin{scope}[yshift=1.05cm]   % all of (b) below its title
-\begin{scope}[shift={(-0.4,\ySec)}, x=1.15mm, y=2.3mm]
+% ===================================== (b) cross section ============================================
+% Through device row 2, looking downstream. x and z share one scale (true proportions); only the TIM
+% is drawn thicker than it is.
+\def\ySec{-5.377}
+\node[font=\bfseries\small, anchor=west] at (-2.6, -2.25) {(b)};
+\node[font=\footnotesize, anchor=west] at (-2.05, -2.25) {Cross section};
+\begin{scope}[shift={(-0.75,\ySec)}, x=1.15mm, y=1.15mm]
   \def\zB{1.6}  \def\zP{3.9}  \def\zT{4.2}  \def\zI{4.6}
   \pgfmathsetmacro{\zF}{\zI+\tb}
   \pgfmathsetmacro{\zFT}{\zF+\Hch}
   \pgfmathsetmacro{\zC}{\zFT+1.5}
-  % board, packages, tabs, TIM
+  % PCB, packages, tabs, TIM
   \fill[board!45!white] (-3,0) rectangle (\W+3,\zB);
   \foreach \xc in {\xA,\xB,\xC}{
     \fill[pkg] ({\xc-\pkgX/2},\zB) rectangle ({\xc+\pkgX/2},\zP);
     \fill[copper] ({\xc-\tabX/2},\zP) rectangle ({\xc+\tabX/2},\zT);
     \fill[tim] ({\xc-\tabX/2},\zT) rectangle ({\xc+\tabX/2},\zI);
     \draw[edge] ({\xc-\tabX/2},\zT) rectangle ({\xc+\tabX/2},\zI);}
-  \draw[ink, line width=0.9pt] ({\xB-\pkgX/2},\zB) rectangle ({\xB+\pkgX/2},\zP);
   % base, channels, fins, cover
   \fill[copper] (0,\zI) rectangle (\W,\zF);
   \fill[coolant!65!white] (0,\zF) rectangle (\W,\zFT);
@@ -201,52 +192,27 @@
   % heat in through each tab
   \foreach \xc in {\xA,\xB,\xC}{\foreach \dx in {-3,0,3}{
       \draw[heatarrow] (\xc+\dx,\zB+0.45) -- (\xc+\dx,\zI+1.5);}}
-  % zoom box: three channels under the hottest device
-  \draw[ink, line width=0.5pt] (35.6,\zF-0.7) rectangle (39.4,\zFT+0.7);
-  \node[font=\scriptsize\bfseries, text=ink, anchor=south west, inner sep=1pt, fill=white, fill opacity=0.85, text opacity=1] at (39.4,\zFT+0.7) {C};
   % dimensions
-  \draw[dim] (-4.6,\zI) -- (-4.6,\zF) node[midway, left, font=\scriptsize, text=ink, align=right] {base\\ 5.0\,mm};
-  \draw[dim] (-4.6,\zF) -- (-4.6,\zFT) node[midway, left, font=\scriptsize, text=ink, align=right] {fins\\ \Hch\,mm};
-  \draw[dim] (0,-1.3) -- (\W,-1.3) node[midway, below, font=\scriptsize, text=ink] {\W\,mm: \Nch{} channels at 1.0\,mm pitch};
+  \draw[dim] (-3.4,\zI) -- (-3.4,\zF) node[midway, left, font=\scriptsize, text=ink] {base 5.0\,mm};
+  \draw[dim] (-3.4,\zF) -- (-3.4,\zFT) node[midway, left, font=\scriptsize, text=ink] {fins \Hch\,mm};
+  \draw[dim] (0,-2.6) -- (\W,-2.6) node[midway, below, font=\scriptsize, text=ink] {\W\,mm: \Nch{} channels at 1.0\,mm pitch};
   % anchors
-  \coordinate (bCov)  at (\W,{(\zFT+\zC)/2});
-  \coordinate (bFin)  at (\W+1.6,{(\zF+\zFT)/2});
+  \coordinate (bCov)  at (\W-6,\zC);
+  \coordinate (bFin)  at (\W+1.6,{\zF+0.75*\Hch});
   \coordinate (bBase) at (\W+1.6,{(\zI+\zF)/2+0.6});
-  \coordinate (bTim)  at ({\xC+\tabX/2},{(\zT+\zI)/2});
+  \coordinate (bTim)  at ({\xC+\tabX/2},{(\zT+\zI)/2+0.05});
   \coordinate (bPkg)  at ({\xC+\pkgX/2},{(\zB+\zP)/2});
   \coordinate (bEdge) at (-0.8,{\zFT+0.3});
 \end{scope}
-% labels of (b)
+% labels of (b); the TIM leader runs between the base and the package, so its label sits near TIM height
 \def\labxb{8.9}
-\node[lab, anchor=west] (mCov)  at (\labxb, -3.85) {\textbf{Cover:} adiabatic};
-\node[lab, anchor=west] (mFin)  at (\labxb, -4.73) {\textbf{Channels:} coolant $\otimes$ into the\\ page, \uch\,m/s; convection on all\\ channel walls (fins, efficiency $\eta_f$)};
-\node[lab, anchor=west] (mBase) at (\labxb, -5.77) {\textbf{Base:} spreads the heat in $x$ and $y$;\\ lower face adiabatic outside the tabs};
-\node[lab, anchor=west] (mTim)  at (\labxb, -6.95) {\textbf{TIM:} $R'' = \Rtim$\,K\,cm$^2$/W\\ (thickness not to scale)};
-\node[lab, anchor=west] (mPkg)  at (\labxb, -7.85) {\textbf{Heat in:} $q$ through each tab,\\ uniform over $10.3 \times 12.0$\,mm};
+\node[lab, anchor=west] (mCov)  at (\labxb, -2.40) {\textbf{Cover:} adiabatic};
+\node[lab, anchor=west] (mFin)  at (\labxb, -3.205) {\textbf{Channels:} coolant into the page,\\ \uch\,m/s; convection on all\\ channel walls (fins, efficiency $\eta_f$)};
+\node[lab, anchor=west] (mBase) at (\labxb, -4.175) {\textbf{Base:} lower face adiabatic\\ outside the tabs};
+\node[lab, anchor=west] (mTim)  at (\labxb, -4.995) {\textbf{TIM:} $R'' = \Rtim$\,K\,cm$^2$/W\\ (thickness not to scale)};
+\node[lab, anchor=west] (mPkg)  at (\labxb, -5.815) {\textbf{Heat in:} $q$ through each tab,\\ uniform over $10.3 \times 12.0$\,mm};
 \foreach \a/\l in {bCov/mCov, bFin/mFin, bBase/mBase, bTim/mTim, bPkg/mPkg}{\draw[lead] (\a) -- (\l.west);}
-\node[lab, anchor=south, align=center] (mEdge) at ($(bEdge)+(0,0.25)$) {\textbf{adiabatic} plate edges};
+\node[lab, anchor=south, align=center] (mEdge) at ($(bEdge)+(0,0.55)$) {\textbf{adiabatic} plate edges};
 \draw[lead] (mEdge.south) -- (bEdge);
-
-% detail C (true proportions; 3:1 at the size of this file): three channels under the hottest device
-\begin{scope}[shift={(6.75,-10.5)}, x=3.0mm, y=3.0mm]
-  \fill[copper] (0,-0.8) rectangle (4,0);
-  \fill[coolant!65!white] (0,0) rectangle (4,\Hch);
-  \foreach \xl in {0,1,2,3}{\fill[copper] (\xl+0.25,0) rectangle (\xl+0.75,\Hch);}
-  \fill[cover!60!white] (0,\Hch) rectangle (4,\Hch+0.6);
-  \fill[pattern=north east lines, pattern color=ink2] (0,\Hch) rectangle (4,\Hch+0.6);
-  \foreach \xc in {1,2,3}{\draw[ink, line width=0.35pt] (\xc,\Hch/2) circle (0.17) +(-0.12,-0.12) -- +(0.12,0.12) +(-0.12,0.12) -- +(0.12,-0.12);}
-  \draw[edge] (0,-0.8) rectangle (4,\Hch+0.6);
-  \draw[ink2, line width=0.3pt] (0.75,\Hch+0.75) -- (0.75,\Hch+1.3) (1.25,\Hch+0.75) -- (1.25,\Hch+1.3)
-                                (1.25,-0.95) -- (1.25,-1.5) (1.75,-0.95) -- (1.75,-1.5);
-  \draw[ink2, line width=0.35pt, -{Latex[length=2.5pt]}] (0,\Hch+1.1) -- (0.75,\Hch+1.1);
-  \draw[ink2, line width=0.35pt, -{Latex[length=2.5pt]}] (2,\Hch+1.1) -- (1.25,\Hch+1.1);
-  \node[font=\scriptsize, text=ink, anchor=west] at (2,\Hch+1.1) {\wch{} channel};
-  \draw[ink2, line width=0.35pt, -{Latex[length=2.5pt]}] (0.5,-1.3) -- (1.25,-1.3);
-  \draw[ink2, line width=0.35pt, -{Latex[length=2.5pt]}] (2.5,-1.3) -- (1.75,-1.3);
-  \node[font=\scriptsize, text=ink, anchor=west] at (2.5,-1.3) {\tw{} wall};
-  \draw[dim] (4.45,0) -- (4.45,\Hch) node[midway, right, font=\scriptsize, text=ink] {\Hch};
-  \node[font=\scriptsize, text=ink, anchor=east, align=right] at (-0.25,\Hch/2) {\textbf{Detail C}\\ true proportions\\ (mm)};
-\end{scope}
-\end{scope}   % yshift of (b)
 \end{tikzpicture}
 \end{document}

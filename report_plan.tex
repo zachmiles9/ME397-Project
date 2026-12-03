@@ -41,9 +41,9 @@ The finished design is then evaluated at the 200\,RPM load as if it were steady.
 \begin{enumerate}[leftmargin=1.6em]
 \item \textbf{Setup: the cold plate layout} (\f{figures/fig16\_cold\_plate\_layout.pdf}, a standalone TikZ drawing, not made by the script).
   \begin{itemize}
-  \item (a) Exploded view of the top-side-cooled stack: board, six Q-DPAKs with the hottest outlined, TIM pads, copper base and fins, and the adiabatic cover, with the coolant flow direction.
-  \item (b) Section through device row 2 with the model's boundary conditions: heat in through each tab, convection on all channel walls, and an adiabatic cover, plate edges and base underside outside the tabs.
-  \item It shows the hardware and the model, not results, so the three results figures stay one per part. It is drawn for the final design, so its labels preview the result ($T_j = 150.4$\,\degC).
+  \item (a) Exploded view of the top-side-cooled stack: PCB, six Q-DPAKs, TIM pads, copper base and fins, and the adiabatic cover, with the coolant flow direction.
+  \item (b) Cross section in true proportions (only the TIM is drawn thicker) with the model's boundary conditions: heat in through each tab, convection on all channel walls, and an adiabatic cover, plate edges and base underside outside the tabs.
+  \item It shows the hardware and the model, not results, so the three results figures stay one per part. It is drawn for the final design at its operating point but gives no junction temperature.
   \end{itemize}
 \item \textbf{Exploration: script Fig.~1}, the resistance stack of each architecture with its best TIM.
   \begin{itemize}
@@ -71,7 +71,9 @@ The finished design is then evaluated at the 200\,RPM load as if it were steady.
 \item \textbf{S3:} transient $T_j(t)$ after a step from the 1200\,RPM steady state to 210.8\,W, with the time to reach 175\,\degC. It needs the Q-DPAK's transient thermal impedance from the Infineon data sheet, and a typical event length to compare against.
 \end{itemize}
 
-\textbf{Tables} (these don't count toward the figure limit): (a) inputs and requirements; (b) the final design and its operating point, taken from \f{deliverables.pdf}.
+\textbf{Supporting figure for the handoff} (\f{figures/fig17\_mean\_junction\_cases.pdf}, a standalone TikZ drawing, made). Two exploded views of the six devices lumped into one block with a single mean $T_j$: the 55 $\times$ 47\,mm cluster outline with one TIM sheet (2585\,mm$^2$, $R_{TIM} = 0.030$\,K/W), against the six tabs merged edge to edge (744\,mm$^2 = 6A_{tab}$, 0.104\,K/W, the same as six separate pads). The outline puts the mean $T_j$ about 44\,K too low.
+
+\textbf{Tables} (these don't count toward the figure limit): (a) inputs and requirements; (b) the final design and its operating point, taken from \f{deliverables\_v2.pdf}.
 
 \section{Equations to show}
 \begin{align}
@@ -152,7 +154,7 @@ Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream
 \item The rest of the loop is unsourced; 40\,kPa is taken as the worst case.
 \item Pump efficiency $\eta = 0.3$ is assumed, and the pump curves are digitized from data sheets.
 \item The clamp pressure and manufacturing are assumed achievable.
-\item Next step: compare against the collaborator's heat transfer coefficient and $T_j$ model.
+\item Next step: compare against the collaborator's heat transfer coefficient and $T_j$ model. It lumps the six devices into one block with a mean $T_j$ ($Q = 6q = 544$\,W) and takes the cold plate's $R_{1D,plate} = t_b/(kWL) = 0.00255$\,K/W (\f{deliverables\_v2.pdf}, Section~4). On the same basis this model gives a mean $T_j$ of 148.8\,\degC, 1.7\,K below the hottest device.
 \end{itemize}
 
 \end{document}

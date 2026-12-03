@@ -1,0 +1,158 @@
+% fig17_mean_junction_cases.tex -- two ways to lump the six MOSFETs into one block with a single mean
+% junction temperature (ME 397 project), as exploded 3D views on the same cold plate:
+% (a) the 55 x 47 mm cluster outline as the heat source, with one TIM sheet over it;
+% (b) the six tabs merged edge to edge into one 3 x 2 block (6 A_tab), with one TIM of that area.
+% Build:  pdflatex fig17_mean_junction_cases.tex   (standalone; needs TikZ and tikz-3dplot)
+% PNG:    pdftoppm -r 300 -png -singlefile fig17_mean_junction_cases.pdf fig17_mean_junction_cases
+\documentclass[border=4pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz,tikz-3dplot}
+\usetikzlibrary{arrows.meta,calc}
+
+% ---- Design values (final design; results/final_design.csv) ----------------------------------------
+\def\W{75}        % plate width across the flow, x [mm]
+\def\L{67}        % plate length along the flow, y [mm]
+\def\tabX{10.33}  % cooling tab across the flow [mm]
+\def\tabY{12.01}  % cooling tab along the flow [mm]
+\def\xA{17.55} \def\xB{37.50} \def\xC{57.45}   % real tab centers across the flow [mm]
+\def\yA{20.53} \def\yB{46.47}                  % real tab centers along the flow [mm]
+\def\cxA{10} \def\cxB{65} \def\cyA{10} \def\cyB{57}   % cluster outline, 55 x 47 mm [mm]
+\def\Nch{75}  \def\tw{0.5}  \def\tb{5.0}  \def\Hch{5.0}
+% merged block: 3 x 2 tabs edge to edge, centered on the cluster (37.5, 33.5)
+\pgfmathsetmacro{\mxA}{37.5-1.5*\tabX}  \pgfmathsetmacro{\mxB}{37.5+1.5*\tabX}
+\pgfmathsetmacro{\myA}{33.5-\tabY}      \pgfmathsetmacro{\myB}{33.5+\tabY}
+
+% ---- Drawing-only heights (schematic) ----------------------------------------------------------------
+\def\tBody{2.3} \def\tTab{0.3}      % source block: body and copper top
+\def\zTim{28}   \def\tTim{0.5}      % TIM (lifted; drawn 0.5 mm thick)
+\def\zBase{62}                      % plate base (lifted clear of the TIM)
+\pgfmathsetmacro{\zSrcT}{\tBody+\tTab}
+\pgfmathsetmacro{\zTimT}{\zTim+\tTim}
+\pgfmathsetmacro{\zFin}{\zBase+\tb}
+\pgfmathsetmacro{\zFinT}{\zFin+\Hch}
+
+\definecolor{copper}{RGB}{196,120,60}
+\definecolor{coolant}{RGB}{42,120,214}
+\definecolor{heat}{RGB}{214,40,40}
+\definecolor{pkg}{RGB}{70,70,74}
+\definecolor{tim}{RGB}{238,238,230}
+\definecolor{ink}{RGB}{30,30,30}
+\definecolor{ink2}{RGB}{95,95,92}
+\tikzset{
+  edge/.style={draw=black!65, line width=0.2pt},
+  lead/.style={draw=ink2, line width=0.35pt},
+  lab/.style={font=\footnotesize, text=ink, align=left, inner sep=1pt},
+  guide/.style={draw=ink2, densely dashed, line width=0.3pt},
+  heatarrow/.style={-{Stealth[length=3pt,width=3.5pt]}, line width=0.9pt, heat},
+}
+% Box with its three visible faces for this view (top, front y = #3, right x = #2); #7 color, #8 opacity
+\newcommand{\cuboid}[8]{%
+  \fill[#7!55!white, fill opacity=#8] ({#1},{#3},{#6}) -- ({#2},{#3},{#6}) -- ({#2},{#4},{#6}) -- ({#1},{#4},{#6}) -- cycle;
+  \fill[#7, fill opacity=#8] ({#1},{#3},{#5}) -- ({#2},{#3},{#5}) -- ({#2},{#3},{#6}) -- ({#1},{#3},{#6}) -- cycle;
+  \fill[#7!72!black, fill opacity=#8] ({#2},{#3},{#5}) -- ({#2},{#4},{#5}) -- ({#2},{#4},{#6}) -- ({#2},{#3},{#6}) -- cycle;
+  \draw[edge] ({#1},{#3},{#6}) -- ({#2},{#3},{#6}) -- ({#2},{#4},{#6}) -- ({#1},{#4},{#6}) -- cycle
+              ({#1},{#3},{#5}) -- ({#2},{#3},{#5}) -- ({#2},{#4},{#5})
+              ({#1},{#3},{#5}) -- ({#1},{#3},{#6}) ({#2},{#3},{#5}) -- ({#2},{#3},{#6}) ({#2},{#4},{#5}) -- ({#2},{#4},{#6});}
+% Copper plate: base and fins (walls centered on x = 0, 1, ..., 75), the same in both cases
+\newcommand{\plate}{%
+  \cuboid{0}{\W}{0}{\L}{\zBase}{\zFin}{copper}{1}
+  \foreach \k in {0,...,\Nch}{
+    \pgfmathsetmacro{\xl}{max(0,\k-\tw/2)}
+    \pgfmathsetmacro{\xr}{min(\W,\k+\tw/2)}
+    \fill[copper!72!black] (\xr,0,\zFin) -- (\xr,\L,\zFin) -- (\xr,\L,\zFinT) -- (\xr,0,\zFinT) -- cycle;
+    \fill[copper!50!white] (\xl,0,\zFinT) -- (\xr,0,\zFinT) -- (\xr,\L,\zFinT) -- (\xl,\L,\zFinT) -- cycle;}
+  \fill[coolant!50!black] (0,0,\zFin) -- (\W,0,\zFin) -- (\W,0,\zFinT) -- (0,0,\zFinT) -- cycle;
+  \foreach \k in {0,...,\Nch}{
+    \pgfmathsetmacro{\xl}{max(0,\k-\tw/2)}
+    \pgfmathsetmacro{\xr}{min(\W,\k+\tw/2)}
+    \fill[copper] (\xl,0,\zFin) -- (\xr,0,\zFin) -- (\xr,0,\zFinT) -- (\xl,0,\zFinT) -- cycle;}
+  \draw[edge] (0,0,\zFin) -- (\W,0,\zFin) -- (\W,0,\zFinT) -- (0,0,\zFinT) -- cycle
+              (\W,0,\zFinT) -- (\W,\L,\zFinT) -- (0,\L,\zFinT) -- (0,0,\zFinT);}
+% Guides from the corners of a footprint (#1..#4) at the source top, up to the TIM and on to the base
+\newcommand{\guides}[4]{%
+  \foreach \xc/\yc in {#1/#3, #2/#3, #2/#4}{
+    \draw[guide] (\xc,\yc,\zSrcT) -- (\xc,\yc,\zTim);
+    \draw[guide] (\xc,\yc,\zTimT) -- (\xc,\yc,\zBase);}}
+
+\tdplotsetmaincoords{65}{30}
+
+\begin{document}
+\begin{tikzpicture}[line join=round]
+
+% ===================================== (a) cluster outline ==========================================
+\begin{scope}[tdplot_main_coords, scale=0.075]
+  % the plate outline on the source level, for reference
+  \draw[ink2, line width=0.3pt] (0,0,0) -- (\W,0,0) -- (\W,\L,0) -- (0,\L,0) -- cycle;
+  % heat source: the whole cluster outline, one block with a conducting top
+  \cuboid{\cxA}{\cxB}{\cyA}{\cyB}{0}{\tBody}{pkg}{1}
+  \cuboid{\cxA}{\cxB}{\cyA}{\cyB}{\tBody}{\zSrcT}{copper}{1}
+  % the six real tabs, dashed on its top
+  \foreach \yc in {\yA,\yB}{\foreach \xc in {\xA,\xB,\xC}{
+    \draw[ink, line width=0.5pt, dash pattern=on 1.6pt off 1.1pt]
+      ({\xc-\tabX/2},{\yc-\tabY/2},\zSrcT) -- ({\xc+\tabX/2},{\yc-\tabY/2},\zSrcT) --
+      ({\xc+\tabX/2},{\yc+\tabY/2},\zSrcT) -- ({\xc-\tabX/2},{\yc+\tabY/2},\zSrcT) -- cycle;}}
+  \guides{\cxA}{\cxB}{\cyA}{\cyB}
+  % uniform heat flux over the outline
+  \foreach \yc in {17.8,33.5,49.2}{\foreach \xc in {16.9,30.6,44.4,58.1}{
+    \draw[heatarrow] (\xc,\yc,\zSrcT+0.6) -- (\xc,\yc,\zSrcT+12);}}
+  % one TIM sheet over the outline
+  \cuboid{\cxA}{\cxB}{\cyA}{\cyB}{\zTim}{\zTimT}{tim}{1}
+  \foreach \yc in {17.8,33.5,49.2}{\foreach \xc in {16.9,30.6,44.4,58.1}{
+    \draw[heatarrow] (\xc,\yc,\zTimT+0.6) -- (\xc,\yc,\zTimT+14);}}
+  % the plate
+  \plate
+  % anchors for the labels
+  \coordinate (aPl)  at (\W,\L*0.55,\zFin-1.5);
+  \coordinate (aTim) at (\cxB,{(\cyA+\cyB)/2},\zTimT);
+  \coordinate (aSrc) at (\cxB,{(\cyA+\cyB)/2+6},\zSrcT-1);
+  \coordinate (aReal) at ({\xC+\tabX/2},{\yA-\tabY/2},\zSrcT);
+\end{scope}
+\node[font=\bfseries\small, anchor=west] at (-0.4, 7.3) {(a)};
+\node[font=\footnotesize, anchor=west] at (0.15, 7.3) {Cluster outline as one heat source};
+\def\labx{8.0}
+\node[lab, anchor=west] (lPl)  at (\labx, 4.9) {\textbf{Copper plate}, the same in both:\\ 75 $\times$ 67\,mm, 5.0\,mm base,\\ 75 channels of 0.5 $\times$ 5.0\,mm};
+\node[lab, anchor=west] (lTim) at (\labx, 3.05) {\textbf{TIM: one sheet on the outline}\\ 55 $\times$ 47\,mm = 2585\,mm$^2$\\ $R_{TIM} = R''/A = 0.030$\,K/W};
+\node[lab, anchor=west] (lSrc) at (\labx, 0.85) {\textbf{Heat source: the cluster outline}\\ 55 $\times$ 47\,mm, uniform flux,\\ $Q = 6q = 544$\,W};
+\node[lab, anchor=west] (lReal) at (\labx, -0.65) {dashed: the six real tabs,\\ 744\,mm$^2$ (29\,\% of the outline)};
+\foreach \a/\l in {aPl/lPl, aTim/lTim, aSrc/lSrc, aReal/lReal}{\draw[lead] (\a) -- (\l.west);}
+
+% ===================================== (b) six tabs merged ==========================================
+\begin{scope}[xshift=14.6cm]
+\begin{scope}[tdplot_main_coords, scale=0.075]
+  \draw[ink2, line width=0.3pt] (0,0,0) -- (\W,0,0) -- (\W,\L,0) -- (0,\L,0) -- cycle;
+  % the cluster outline on the source level, for reference
+  \draw[ink2, line width=0.4pt, dash pattern=on 1.6pt off 1.1pt] (\cxA,\cyA,0) -- (\cxB,\cyA,0) -- (\cxB,\cyB,0) -- (\cxA,\cyB,0) -- cycle;
+  % heat source: the six tabs pushed together, 3 x 2, back row first
+  \cuboid{\mxA}{\mxB}{\myA}{\myB}{0}{\tBody}{pkg}{1}
+  \foreach \j in {1,0}{\foreach \i in {0,1,2}{
+    \cuboid{\mxA+\i*\tabX}{\mxA+\i*\tabX+\tabX}{\myA+\j*\tabY}{\myA+\j*\tabY+\tabY}{\tBody}{\zSrcT}{copper}{1}}}
+  \guides{\mxA}{\mxB}{\myA}{\myB}
+  % heat from each tab
+  \foreach \j in {0.5,1.5}{\foreach \i in {0.5,1.5,2.5}{
+    \draw[heatarrow] (\mxA+\i*\tabX,\myA+\j*\tabY,\zSrcT+0.6) -- (\mxA+\i*\tabX,\myA+\j*\tabY,\zSrcT+12);}}
+  % one TIM on the merged block
+  \cuboid{\mxA}{\mxB}{\myA}{\myB}{\zTim}{\zTimT}{tim}{1}
+  \foreach \j in {0.5,1.5}{\foreach \i in {0.5,1.5,2.5}{
+    \draw[heatarrow] (\mxA+\i*\tabX,\myA+\j*\tabY,\zTimT+0.6) -- (\mxA+\i*\tabX,\myA+\j*\tabY,\zTimT+14);}}
+  \plate
+  \coordinate (bPl)  at (\W,\L*0.55,\zFin-1.5);
+  \coordinate (bTim) at (\mxB,33.5,\zTimT);
+  \coordinate (bSrc) at (\mxB,33.5+4,\zSrcT-1);
+  \coordinate (bOut) at (\cxB,\cyA,0);
+\end{scope}
+\node[font=\bfseries\small, anchor=west] at (-0.4, 7.3) {(b)};
+\node[font=\footnotesize, anchor=west] at (0.15, 7.3) {Six tabs merged into one block};
+\node[lab, anchor=west] (mPl)  at (\labx, 4.9) {\textbf{Copper plate}, the same as (a)};
+\node[lab, anchor=west] (mTim) at (\labx, 3.05) {\textbf{TIM: the merged tab area}\\ 31.0 $\times$ 24.0\,mm = 744\,mm$^2$ = $6A_{tab}$\\ $R_{TIM} = R''/A = 0.104$\,K/W,\\ the same as six separate pads};
+\node[lab, anchor=west] (mSrc) at (\labx, 0.85) {\textbf{Heat source: six tabs merged}\\ 3 $\times$ 2 tabs of 10.33 $\times$ 12.01\,mm,\\ edge to edge; $Q = 6q = 544$\,W};
+\node[lab, anchor=west] (mOut) at (\labx, -0.65) {dashed: the cluster outline\\ of (a), for comparison};
+\foreach \a/\l in {bPl/mPl, bTim/mTim, bSrc/mSrc, bOut/mOut}{\draw[lead] (\a) -- (\l.west);}
+\end{scope}
+
+% common note
+\node[font=\footnotesize, text=ink2, anchor=west, align=left] at (-0.4, -2.1)
+  {Both: one mean junction temperature for the six MOSFETs, $Q = 6q = 544$\,W at 1200\,RPM; layers lifted apart,
+   true positions joined by dashed guides; thin outline at the bottom: the plate footprint; $R'' = 0.774$\,K\,cm$^2$/W (Hi-Flow 300P, 50\,psi).\\
+   Real hardware (Fig.~16): six separate tabs, each with its own TIM pad, at the dashed positions of (a).};
+\end{tikzpicture}
+\end{document}
