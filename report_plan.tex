@@ -35,7 +35,7 @@ The cold plate design has three parts, plus a check of the finished design:
 \item \textbf{Optimization:} how good can the cold plate get? Junction temperature against pressure drop, over the plate geometry and material.
 \item \textbf{Design:} what do we build? The optimized plate matched to a pump on the market.
 \end{enumerate}
-The finished design is then evaluated at the 200\,RPM load as if it were steady. ``Script Fig.~$n$'' below means figure $n$ produced by \f{coldPlateStudy.m}.
+The finished design is then evaluated at the 200\,RPM load as if it were steady, and handed off to the rest of the thermal stack as one lumped block. ``Script Fig.~$n$'' below means figure $n$ produced by \f{coldPlateStudy.m}.
 
 \section{Figures: a setup figure, then one per part}
 \begin{enumerate}[leftmargin=1.6em]
@@ -49,7 +49,7 @@ The finished design is then evaluated at the 200\,RPM load as if it were steady.
   \begin{itemize}
   \item The board (bottom-side cooling) or the TIM (top-side cooling) dominates every bar. Only top-side cooling with each device clamped separately comes near the 1200\,RPM limit.
   \item Nothing reaches the 200\,RPM limit: the package and TIM alone (0.78\,K/W) exceed the 0.52\,K/W allowed there.
-  \item Optional panel (b): script Fig.~6 (channel geometry against pumping power), to cover ``channel geometry against pressure drop''. Placing the two existing PNGs as LaTeX subfigures needs no new code.
+  \item Optional panel (b): script Fig.~6, channel geometry against pumping power (an existing PNG; no new code).
   \end{itemize}
 \item \textbf{Optimization: script Fig.~7}, the fronts of lowest $T_j$ against pressure drop.
   \begin{itemize}
@@ -73,20 +73,20 @@ The finished design is then evaluated at the 200\,RPM load as if it were steady.
 
 \textbf{Supporting figure for the handoff} (\f{figures/fig17\_mean\_junction\_cases.pdf}, a standalone TikZ drawing, made). Two exploded views of the six devices lumped into one block with a single mean $T_j$: the 55 $\times$ 47\,mm cluster outline with one TIM sheet (2585\,mm$^2$, $R_{TIM} = 0.030$\,K/W), against the six tabs merged edge to edge (744\,mm$^2 = 6A_{tab}$, 0.104\,K/W, the same as six separate pads). The outline puts the mean $T_j$ about 44\,K too low.
 
-\textbf{Tables} (these don't count toward the figure limit): (a) inputs and requirements; (b) the final design and its operating point, taken from \f{deliverables\_v2.pdf}.
+\textbf{Tables} (these don't count toward the figure limit): (a) inputs and requirements; (b) the final design and its operating point; (c) the handoff stack, the six devices as one block. (b) and (c) come from \f{deliverables\_v2.pdf}, Sections 1--3 and 4.
 
 \section{Equations to show}
 \begin{align}
 & T_j = T_{in} + q\,R_{eff}, \qquad R_{eff} = R_{jc} + R_{TIM} + R_{1D} + R_{sp} + R_{conv} + R_{cal}\;\;(+\,R_{PCB}\ \text{for bottom-side cooling}) \\
 & R_{eff} \le \frac{T_{j,max} - T_{in}}{q} = 1.21\ \mathrm{K/W}\ \text{at 1200 RPM}\quad(0.52\ \mathrm{K/W}\ \text{at 200 RPM}) \\
-& R_{TIM} = \frac{R''_{TIM}}{A_{TIM}}, \qquad R_{1D} = \frac{t_b}{k\,A_p}, \qquad R_{conv} = \frac{1}{h_{eff} A_p} \\
+& R_{TIM} = \frac{R''_{TIM}}{A_{TIM}}, \qquad R_{1D} = \frac{t_b}{k\,A_p}, \qquad R_{conv} = \frac{1}{h_{eff} A_p}, \qquad R_{1D,plate} = \frac{t_b}{k\,WL} = \frac{R_{1D}}{6} \\
 & h_{eff} = h\,\frac{w + 2\eta_f H}{w + t_w}, \qquad \eta_f = \frac{\tanh mH}{mH}, \qquad m = \sqrt{\frac{2h}{k\,t_w}}, \qquad h = \frac{Nu\,k_f}{D_h} \\
-& R_{cal} = \frac{n_{up} + \tfrac{1}{2}}{\dot m\,c_p} \\
+& R_{cal} = \frac{n_{up} + \tfrac{1}{2}N_{row}}{\dot m\,c_p} \\
 & \Delta P_{cp} = \Big(f_D \frac{L}{D_h} + K_\infty + K_{minor}\Big)\frac{\rho u^2}{2} \\
 & \Delta P_{pump}(\dot V) = \Delta P_{cp}(\dot V) + \Delta P_{loop,ref}\,\big(\dot V/\dot V_{ref}\big)^2 \\
 & q_{max} = \frac{T_{j,max} - T_{in}}{R_{eff}}, \qquad T_{in,max} = T_{j,max} - q\,R_{eff}
 \end{align}
-Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream of the one considered, and $\dot V_{ref} = 10$\,L/min. The last line gives the operating envelope.
+Here $A_p = WL/6$ is the plate area per device, $n_{up}$ the number of devices upstream of the one considered, $N_{row} = 3$ the number in its row, $\dot m$ the total coolant flow, and $\dot V_{ref} = 10$\,L/min. $R_{1D,plate}$ is the value handed off. The last line gives the operating envelope.
 
 \section{Described in words only}
 \begin{itemize}
@@ -96,14 +96,14 @@ Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream
 \item The optimization method: a grid over channel count, width and depth; the exact optimal base thickness for each design; a Pareto filter; a local polish of the picks.
 \item The coolant-route comparison, in one sentence.
 \item The digitizing and fitting of the pump curves.
-\item Verification: regression against the hand calculations, the published spreading tables, and independent Python checks.
+\item Verification: regression against the hand calculations, the published spreading tables, and independent Python checks. The lumped handoff is checked against the per-device model; its spreading term (0.0144\,K/W) agrees with Lee et al.\ (1995), 0.0142\,K/W.
 \end{itemize}
 
 \section{Story outline}
 \subsection*{1. Problem and requirements}
 \begin{itemize}
 \item Six SiC MOSFETs in a 2 $\times$ 3 cluster.
-\item Continuous design load: 90.7\,W per device at 1200\,RPM. Short overload: 210.8\,W at 200\,RPM (a launch or a hill climb).
+\item Continuous design load: 90.7\,W per device at 1200\,RPM (92.8\,mph). Short overload: 210.8\,W at 200\,RPM (15.5\,mph; a launch or a hill climb).
 \item 50/50 water--glycol at 65\,\degC; $T_{j,max} = 175$\,\degC, so $R_{eff} \le 1.21$\,K/W.
 \end{itemize}
 
@@ -136,8 +136,10 @@ Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream
 \item Only the CWA50 and the CWA100 pass the admissibility filter: the EBP15 and WP32 data sheets don't state glycol compatibility. The CWA50 is chosen; it needs less power.
 \item At full speed through the worst-case loop ($\Delta P_{loop,ref} = 40$\,kPa), the CWA50 delivers 12.7\,L/min.
 \item The plate takes 6.7 of the pump's 71.2\,kPa. That is why optimizing the plate at a fixed 10\,L/min first and matching the pump afterwards is justified.
-\item Result: $T_j = 150.4$\,\degC; TIM + cold plate 0.782\,K/W.
+\item Result: $T_j = 150.4$\,\degC{} (hottest device: row 2, middle); TIM + cold plate 0.782\,K/W. All six devices lie within about 1\,K (149.4--150.4\,\degC).
+\item Where it goes (\f{deliverables\_v2.pdf}, Section~2): the TIM takes 0.624 of the 0.942\,K/W. In the cold plate's 0.158\,K/W, spreading from the small tab dominates (0.094), then convection (0.043), 1D base conduction (0.015) and coolant rise (0.006).
 \item Envelope: up to 116.7\,W per device, or a coolant inlet up to 89.6\,\degC, before $T_j$ reaches 175\,\degC.
+\item Handoff: the rest of the thermal stack lumps the six devices into one block ($Q = 6q = 544$\,W, one mean $T_j$). The cold plate hands over $R_{1D,plate} = 0.00255$\,K/W with the geometry and flow (\f{deliverables\_v2.pdf}, Section~4). The heat source and TIM sit on the six tabs (744\,mm$^2$), not on the cluster outline (supporting handoff figure).
 \end{itemize}
 
 \subsection*{6. Overload check: the 200\,RPM case (in words; S1--S3 for review)}
@@ -154,7 +156,7 @@ Here $A_p$ is the plate area per device, $n_{up}$ the number of devices upstream
 \item The rest of the loop is unsourced; 40\,kPa is taken as the worst case.
 \item Pump efficiency $\eta = 0.3$ is assumed, and the pump curves are digitized from data sheets.
 \item The clamp pressure and manufacturing are assumed achievable.
-\item Next step: compare against the collaborator's heat transfer coefficient and $T_j$ model. It lumps the six devices into one block with a mean $T_j$ ($Q = 6q = 544$\,W) and takes the cold plate's $R_{1D,plate} = t_b/(kWL) = 0.00255$\,K/W (\f{deliverables\_v2.pdf}, Section~4). On the same basis this model gives a mean $T_j$ of 148.8\,\degC, 1.7\,K below the hottest device.
+\item Next step: compare against the collaborator's lumped model. On the same basis (one block with $R_{1D,plate}$), this model gives a mean $T_j$ of 148.8\,\degC, 1.7\,K below the hottest device (259.7\,\degC{} at 200\,RPM).
 \end{itemize}
 
 \end{document}
