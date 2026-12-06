@@ -96,6 +96,8 @@
 % Run from this folder:   >> coldPlateStudy
 %  or headless:           matlab -batch "coldPlateStudy"
 % Outputs: figures/*.png, results/*.csv, results/coldPlateStudy.mat
+%   Figures 1, 7 and 15 also get a "... - report.png" copy: a short title and fewer layers, with the
+%   caption material in report_plan.tex.
 % Previous version (pipeline v1): v1/coldPlateStudy.m
 
 clear; close all; clc;
@@ -244,7 +246,7 @@ if doPump
 end
 
 %% 4) Figures (1-10: the better straight orientation; 11: both straight; 12-14: all routes) ---
-figs = gobjects(0);
+figs = gobjects(0);  rfigs = gobjects(0);  rnames = strings(0);
 if S.makeFigures
     C = vizStyle();
     figs(end+1) = plotArchitectureBreakdown(B.Cases, rows, ops, B.p0, C);
@@ -266,6 +268,17 @@ if S.makeFigures
         figs(end+1) = plotRouteBreakdown(RT, Rc, S, C);
     end
     if doPump, figs(end+1) = plotPumpOverlay(Pump, S, C); end
+    % Report copies of Figures 1, 7 and 15: short titles, fewer layers (captions in report_plan.tex)
+    rfigs(end+1) = plotArchitectureBreakdownReport(B.Cases, rows, ops, B.p0, C);
+    rnames(end+1) = "fig1_architecture_breakdown - report";
+    if S.opt.enable
+        rfigs(end+1) = plotParetoFrontsReport(B.O, S, B.p0, C);
+        rnames(end+1) = "fig7_pareto_fronts - report";
+    end
+    if doPump
+        rfigs(end+1) = plotPumpOverlayReport(Pump, S, C);
+        rnames(end+1) = "fig15_pump_overlay - report";
+    end
 end
 
 %% 5) Save outputs (every table carries a route column) --------------------------------
@@ -316,7 +329,11 @@ if S.saveOutputs
             exportgraphics(figs(i), fullfile(S.figDir, names(i) + ".png"), ...
                 'Resolution', 200, 'BackgroundColor', C.surface);
         end
-        fprintf('Saved %d figures to %s\n', numel(figs), S.figDir);
+        for i = 1:numel(rfigs)
+            exportgraphics(rfigs(i), fullfile(S.figDir, rnames(i) + ".png"), ...
+                'Resolution', 200, 'BackgroundColor', C.surface);
+        end
+        fprintf('Saved %d figures and %d report copies to %s\n', numel(figs), numel(rfigs), S.figDir);
     end
     fprintf('Saved tables and .mat to %s\n', S.resDir);
 end
@@ -1744,6 +1761,15 @@ subtitle(ax, {sprintf('2 x 3 cluster, %s, plate %.0f x %.0f mm, baseline channel
     'R_{sp} includes heating by the neighboring devices. IMS dielectric values are assumed.'], p0.Tin)}, 'Color', C.ink2);
 end
 
+function fig = plotArchitectureBreakdownReport(Cases, rows, ops, p0, C)
+% Report copy of Figure 1: the same bars, limits and legend under a short title, without the subtitle
+% (its content moves to the caption, report_plan.tex).
+fig = plotArchitectureBreakdown(Cases, rows, ops, p0, C);
+ax = findobj(fig, 'Type', 'axes');
+title(ax, 'Full-stack thermal resistance by cooling architecture', 'Color', C.ink1);
+subtitle(ax, '');
+end
+
 function fig = plotTjVsQ(Cases, cfgs, ops, p0, C)
 % Figure 2 (v2 output 1): T_j vs. heat per device for each configuration, baseline channels.
 sel = Cases(Cases.timChoice == "best admissible" & Cases.op == ops.short(1), :);
@@ -2464,6 +2490,49 @@ subtitle(ax, {sprintf(['Lowest T_j of the hottest device at each pressure drop (
     L.twMin*1e3, L.wMin*1e3, L.Hmax*1e3, L.ARmax, L.tb(1)*1e3, L.tb(2)*1e3), ...
     'Dots: best design within 2, 5, 10, 20 and 50 kPa. Diamonds: lowest-\DeltaP design that keeps the margin.'}, ...
     'Color', C.ink2);
+end
+
+function fig = plotParetoFrontsReport(O, S, p0, C)
+% Report copy of Figure 7: the optimized Al and Cu fronts with the baseline and the chosen design
+% (S.final.design) only. No sweep space, Leveque-valid variant, margin line or picks; the limits and
+% the load move to the caption (report_plan.tex).
+F = O.frontTable;
+fig = figure('Color', C.surface, 'Position', [60 60 1150 660]);
+ax = axes(fig);  styleAxes(ax, C);  hold(ax, 'on');
+ax.YGrid = 'on';  ax.XGrid = 'on';  ax.XMinorGrid = 'off';  ax.XMinorTick = 'off';
+ax.Layer = 'bottom';                                    % grid under the labels, so their backgrounds mask it
+h = gobjects(0);  lab = strings(0);
+for m = 1:height(O.mats)
+    t = F(F.material == O.mats.name(m) & F.variant == O.variants(1), :);
+    h(end+1) = plot(ax, t.dP_kPa, t.Tj_C, '-', 'Color', C.cat(m, :), 'LineWidth', 2);   %#ok<AGROW>
+    lab(end+1) = O.mats.name(m);                                                          %#ok<AGROW>
+end
+yline(ax, p0.Tjmax, '--', sprintf('T_{j,max} = %g \\circC', p0.Tjmax), 'Color', C.ink1, 'LineWidth', 1, ...
+    'LabelHorizontalAlignment', 'right', 'FontSize', 9);
+b = O.showcase(O.showcase.design == baseLabel(), :);
+plot(ax, b.dP_kPa, b.Tj_C, 'o', 'MarkerSize', 9, 'MarkerFaceColor', C.ink1, 'MarkerEdgeColor', C.surface, 'LineWidth', 1.5);
+text(ax, b.dP_kPa*1.12, b.Tj_C + 0.8, 'baseline', 'Color', C.ink1, 'FontSize', 9, ...
+    'BackgroundColor', C.surface, 'Margin', 1);
+d = split(S.final.design, ": ");                       % e.g. "Cu" and "best, dP <= 5 kPa"
+m = find(O.mats.short == d(1), 1);
+if O.label == S.final.route && ~isempty(m)
+    P = O.picks(O.picks.material == O.mats.name(m) & O.picks.variant == O.variants(1) & O.picks.pick == d(2), :);
+    if ~isempty(P)
+        P = P(1, :);
+        plot(ax, P.dP_kPa, P.Tj_C, 'd', 'MarkerSize', 11, 'MarkerFaceColor', C.cat(m, :), ...
+            'MarkerEdgeColor', C.ink1, 'LineWidth', 1);
+        text(ax, P.dP_kPa*1.18, P.Tj_C, sprintf('chosen %s design: %d channels, %.1f x %.1f mm', d(1), ...
+            P.N_ch, P.w_mm, P.H_mm), 'Color', C.ink1, 'FontSize', 9, 'VerticalAlignment', 'middle', ...
+            'BackgroundColor', C.surface, 'Margin', 1);
+    end
+end
+set(ax, 'XScale', 'log', 'XLim', [0.1 S.opt.dPmax/1e3], 'XTick', [0.1 0.2 0.5 1 2 5 10 20 50], ...
+    'YLim', [5*floor(min(F.Tj_C)/5) - 5, 195]);
+ax.XAxis.TickLabelFormat = '%g';
+xlabel(ax, sprintf('Cold plate pressure drop at %g L/min  [kPa]', p0.Vdot*60000), 'Color', C.ink2);
+ylabel(ax, 'Junction temperature  [\circC]', 'Color', C.ink2);
+lg = legend(h, lab, 'Location', 'northeast', 'Box', 'off');  lg.TextColor = C.ink2;  lg.FontSize = 9;
+title(ax, 'Optimized cold plates: aluminum vs. copper', 'Color', C.ink1);
 end
 
 function fig = plotFrontVariables(O, C)
@@ -3311,6 +3380,44 @@ subtitle(tl, {['System curve = cold plate (this model) + rest of the loop \Delta
     'Pump curves: data-sheet full-speed curves, digitized and fitted (quadratic, drawn on the data range only).', ...
     char("Not drawn (spec admissibility filter): " + strjoin([out.name] + " (" + [out.why] + ")", ", ") + ".")}, ...
     'Color', C.ink2);
+end
+
+function fig = plotPumpOverlayReport(P, S, C)
+% Report copy of Figure 15: one panel at the worst-case rest of the loop (S.final.loopRef), with the
+% chosen design's system curve, the admissible pumps at full speed and the chosen operating point
+% (S.final.pump). The other designs and loop cases are dropped.
+O = P.overlay;
+i  = find(O.designs == S.final.design, 1);
+l  = find(S.pump.loopRef == S.final.loopRef, 1);
+adm = find([P.catalog.admissible]);
+styles = {'-', '--', ':', '-.'};
+col = C.cat(2, :);                                      % the copper color of the report's Figure 7
+fig = figure('Color', C.surface, 'Position', [60 60 1150 660]);
+ax = axes(fig);  styleAxes(ax, C);  hold(ax, 'on');  ax.XGrid = 'on';  ax.YGrid = 'on';
+h = gobjects(0);  lab = strings(0);
+if ~isempty(i) && ~isempty(l)
+    h(end+1) = plot(ax, O.V_Lmin, O.dPsys_kPa{i}(l, :), '-', 'Color', col, 'LineWidth', 2);
+    lab(end+1) = "System: cold plate + rest of the loop";
+end
+for a = 1:numel(adm)
+    pc = P.catalog(adm(a));  f = pc.fit;
+    Vk = linspace(f.Qmin, f.Qmax, 200);
+    h(end+1) = plot(ax, Vk*60000, pumpCurve(f, Vk)/1e3, styles{a}, 'Color', C.ink1, 'LineWidth', 2.25);   %#ok<AGROW>
+    lab(end+1) = pc.name + " at full speed";                                                          %#ok<AGROW>
+end
+t = P.ops(P.ops.route == O.route & P.ops.design == S.final.design & P.ops.pump == S.final.pump & ...
+    P.ops.dPloop_ref_kPa == S.final.loopRef/1e3, :);
+if height(t) == 1 && ~isnan(t.Vdot_Lmin)
+    plot(ax, t.Vdot_Lmin, t.dP_kPa, 'o', 'MarkerSize', 10, 'MarkerFaceColor', col, 'MarkerEdgeColor', C.ink1, 'LineWidth', 1);
+    text(ax, t.Vdot_Lmin + 1.5, t.dP_kPa + 4, sprintf('operating point: %.1f L/min', t.Vdot_Lmin), ...
+        'Color', C.ink1, 'FontSize', 9);
+end
+set(ax, 'XLim', [0 60], 'YLim', [0 110]);
+xlabel(ax, 'Coolant flow  [L/min]', 'Color', C.ink2);
+ylabel(ax, 'Pressure rise / loss  [kPa]', 'Color', C.ink2);
+lg = legend(ax, h, lab, 'Location', 'northeast', 'Box', 'off', 'Interpreter', 'none');
+lg.TextColor = C.ink2;  lg.FontSize = 9;
+title(ax, 'Pump and system curves', 'Color', C.ink1);
 end
 
 

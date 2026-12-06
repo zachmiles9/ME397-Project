@@ -38,6 +38,7 @@ The cold plate design has three parts, plus a check of the finished design:
 The finished design is then evaluated at the 200\,RPM load as if it were steady, and handed off to the rest of the thermal stack as one lumped block. ``Script Fig.~$n$'' below means figure $n$ produced by \f{coldPlateStudy.m}.
 
 \section{Figures: a setup figure, then one per part}
+The three results figures are \emph{report copies} that the script saves next to the originals, \f{figures/fig$n$\_\ldots{} - report.png}: a short title and fewer layers. What left each figure is listed under ``Caption''.
 \begin{enumerate}[leftmargin=1.6em]
 \item \textbf{Setup: the cold plate layout} (\f{figures/fig16\_cold\_plate\_layout.pdf}, a standalone TikZ drawing, not made by the script).
   \begin{itemize}
@@ -45,22 +46,21 @@ The finished design is then evaluated at the 200\,RPM load as if it were steady,
   \item (b) Cross section in true proportions (only the TIM is drawn thicker) with the model's boundary conditions: heat in through each tab, convection on all channel walls, and an adiabatic cover, plate edges and base underside outside the tabs.
   \item It shows the hardware and the model, not results, so the three results figures stay one per part. It is drawn for the final design at its operating point but gives no junction temperature.
   \end{itemize}
-\item \textbf{Exploration: script Fig.~1}, the resistance stack of each architecture with its best TIM.
+\item \textbf{Exploration: script Fig.~1, report copy} (\f{fig1\_architecture\_breakdown - report.png}, made), titled ``Full-stack thermal resistance by cooling architecture''.
   \begin{itemize}
-  \item The board (bottom-side cooling) or the TIM (top-side cooling) dominates every bar. Only top-side cooling with each device clamped separately comes near the 1200\,RPM limit.
-  \item Nothing reaches the 200\,RPM limit: the package and TIM alone (0.78\,K/W) exceed the 0.52\,K/W allowed there.
+  \item The board (bottom-side cooling) or the TIM (top-side cooling) dominates every bar. Only top-side cooling with each device clamped separately comes near the 1200\,RPM limit; nothing reaches the 200\,RPM limit (the package and TIM alone, 0.78\,K/W, exceed the 0.52\,K/W allowed).
+  \item Caption: each architecture with its best admissible insulating TIM; 2 $\times$ 3 cluster, 2 rows of 3 along the flow, 75 $\times$ 67\,mm plate with the baseline channels (25 channels of 2 $\times$ 5\,mm); hottest device. Bar totals are $R_{eff}$ in K/W, and $T_j = 65\,\degC + q R_{eff}$. $R_{sp}$ includes heating by the neighboring devices; the IMS dielectric values are assumed.
   \item Optional panel (b): script Fig.~6, channel geometry against pumping power (an existing PNG; no new code).
   \end{itemize}
-\item \textbf{Optimization: script Fig.~7}, the fronts of lowest $T_j$ against pressure drop.
+\item \textbf{Optimization: script Fig.~7, report copy} (\f{fig7\_pareto\_fronts - report.png}, made), titled ``Optimized cold plates: aluminum vs.\ copper''.
   \begin{itemize}
-  \item It shows the fixed-depth sweep against the fully optimized aluminum and copper fronts.
-  \item Returns flatten above about 5\,kPa because the channels reach the machining limits. The floor is set by the package and TIM, not by the plate.
-  \item For the report: drop the 10\,K margin line and the margin-pick labels (no margin is used now), and mark the chosen copper design at the end of the Cu front (4.97\,kPa, 150.8\,\degC{} at 10\,L/min). \emph{To be made.}
+  \item Only the optimized aluminum and copper fronts, the baseline, and the chosen Cu design at the end of the Cu front (4.97\,kPa, 150.8\,\degC). Returns flatten above about 5\,kPa: the channels reach the machining limits, and the floor is set by the package and TIM.
+  \item Caption: lowest $T_j$ of the hottest device at each cold plate pressure drop, at the 1200\,RPM load (90.7\,W per device) and 10\,L/min; TSC, per-device clamping, Hi-Flow 300P (1.0\,mil); 2 $\times$ 3 cluster, 2 rows of 3 along the flow. Free: channel count, width, depth and base thickness, within the machining limits (walls and widths $\geq 0.5$\,mm, depth $\leq 10$\,mm, depth/width $\leq 10$, base 2--10\,mm). A front ends where no design with more pressure drop is cooler; the search ran to 50\,kPa. Ideal pumping power: 0.167\,W per kPa.
   \end{itemize}
-\item \textbf{Design: a single-panel version of script Fig.~15}, at the worst-case loop ($\Delta P_{loop,ref} = 40$\,kPa).
+\item \textbf{Design: script Fig.~15, report copy} (\f{fig15\_pump\_overlay - report.png}, made), titled ``Pump and system curves''.
   \begin{itemize}
-  \item It shows the CWA50 curve (optionally the CWA100 for contrast) and the chosen plate's loop curve, with its cold-plate part drawn separately.
-  \item It labels the operating point: 12.7\,L/min, $T_j = 150.4$\,\degC, TIM + cold plate 0.782\,K/W. \emph{To be made.}
+  \item One panel at the worst-case loop: the chosen plate's system curve, the CWA50 (chosen) and CWA100 curves at full speed, and the operating point, labeled 12.7\,L/min.
+  \item Caption: 1200\,RPM load (90.7\,W per device); 2 rows of 3 along the flow; TSC, per-device clamping, Hi-Flow 300P. System curve = cold plate (this model) + rest of the loop, $\Delta P_{loop,ref}\,(\dot V/10\ \mathrm{L/min})^2$ with $\Delta P_{loop,ref} = 40$\,kPa, the worst case studied [A]. Pump curves: data-sheet full-speed curves (12.5\,V), digitized and fitted with a quadratic, drawn on the data range only. EBP15 and WP32 are not drawn: their data sheets don't state glycol compatibility. At the operating point $T_j = 150.4$\,\degC{} and TIM + cold plate is 0.782\,K/W; the plate takes 6.7 of the pump's 71.2\,kPa.
   \end{itemize}
 \end{enumerate}
 
